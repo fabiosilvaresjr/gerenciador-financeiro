@@ -31,7 +31,7 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Compras da semana", "123.45", "2026-11-25", "DESPESA", categoriaId)))
+                        .content(transacaoJson("Compras da semana", "123.45", "2026-11-25", "DESPESA", categoriaId, carteira(auth))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").isNumber())
                 .andExpect(jsonPath("$.descricao").value("Compras da semana"))
@@ -70,7 +70,7 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(put("/api/transacoes/{id}", id)
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Salário de novembro", "5000.00", "2026-11-05", "RECEITA", salarioId)))
+                        .content(transacaoJson("Salário de novembro", "5000.00", "2026-11-05", "RECEITA", salarioId, carteira(auth))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.descricao").value("Salário de novembro"))
                 .andExpect(jsonPath("$.valor").value(5000.00))
@@ -104,7 +104,7 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(put("/api/transacoes/{id}", 999999)
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Qualquer", "10.00", "2026-11-25", "DESPESA", categoriaId)))
+                        .content(transacaoJson("Qualquer", "10.00", "2026-11-25", "DESPESA", categoriaId, carteira(auth))))
                 .andExpect(status().isNotFound());
     }
 
@@ -119,7 +119,7 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Compras da semana", "10.00", "2026-11-25", "DESPESA", 999999L)))
+                        .content(transacaoJson("Compras da semana", "10.00", "2026-11-25", "DESPESA", 999999L, carteira(auth))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Categoria não encontrada com o ID: 999999"));
     }
@@ -140,6 +140,7 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(jsonPath("$.campos[*].campo", hasItem("tipo")))
                 // categoriaId não entra: é opcional (sem ela, a transação vai para a "Sem categoria").
                 .andExpect(jsonPath("$.campos[*].campo", not(hasItem("categoriaId"))))
+                .andExpect(jsonPath("$.campos[*].campo", hasItem("contaId")))
                 .andExpect(jsonPath("$.campos[*].mensagem", hasItem("O valor da transação deve ser positivo")));
     }
 }

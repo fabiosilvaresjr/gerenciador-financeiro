@@ -68,7 +68,7 @@ class CategoriasPadraoIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Almoço", "35.00", "2026-11-27", "DESPESA", alimentacao)))
+                        .content(transacaoJson("Almoço", "35.00", "2026-11-27", "DESPESA", alimentacao, carteira(auth))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.categoria.nome").value("Alimentação"));
     }

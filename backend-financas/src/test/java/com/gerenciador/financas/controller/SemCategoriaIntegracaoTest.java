@@ -44,8 +44,8 @@ class SemCategoriaIntegracaoTest extends IntegracaoTestBase {
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"descricao": "Pix sem descrição", "valor": 20.00, "data": "2026-11-28", "tipo": "DESPESA"}
-                                """))
+                                {"descricao": "Pix sem descrição", "valor": 20.00, "data": "2026-11-28", "tipo": "DESPESA", "contaId": %d}
+                                """.formatted(carteira(auth))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.categoria.id").value(semCategoria))
                 .andExpect(jsonPath("$.categoria.nome").value("Sem categoria"))
@@ -57,7 +57,7 @@ class SemCategoriaIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Pix", "20.00", "2026-11-28", "DESPESA", null)))
+                        .content(transacaoJson("Pix", "20.00", "2026-11-28", "DESPESA", null, carteira(auth))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.categoria.id").value(semCategoria));
     }
@@ -70,7 +70,7 @@ class SemCategoriaIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(put("/api/transacoes/{id}", transacao)
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Compras", "50.00", "2026-11-25", "DESPESA", null)))
+                        .content(transacaoJson("Compras", "50.00", "2026-11-25", "DESPESA", null, carteira(auth))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categoria.id").value(semCategoria));
     }
@@ -84,7 +84,7 @@ class SemCategoriaIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", authBruno)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Pix do Bruno", "5.00", "2026-11-28", "RECEITA", null)))
+                        .content(transacaoJson("Pix do Bruno", "5.00", "2026-11-28", "RECEITA", null, carteira(authBruno))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.categoria.id").value(semCategoriaDoBruno));
     }

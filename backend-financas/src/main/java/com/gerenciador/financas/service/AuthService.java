@@ -34,6 +34,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final JwtUtils jwtUtils;
     private final CategoriaService categoriaService;
+    private final ContaService contaService;
     private final RefreshTokenService refreshTokenService;
 
     @Transactional
@@ -56,8 +57,10 @@ public class AuthService {
                 .build();
 
         Usuario salvo = usuarioRepository.save(usuario);
-        // Mesma transação deste método: se criar as categorias falhar, o usuário também não é gravado.
+        // Mesma transação deste método: se criar as categorias ou a Carteira falhar, o usuário
+        // também não é gravado.
         categoriaService.criarCategoriasPadrao(salvo);
+        contaService.criarCarteira(salvo);
 
         return UsuarioResponseDTO.fromEntity(salvo);
     }
