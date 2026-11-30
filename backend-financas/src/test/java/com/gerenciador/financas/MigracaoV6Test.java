@@ -24,34 +24,47 @@ class MigracaoV6Test extends MigracaoTestBase {
         // 1. Schema como estava antes desta tarefa.
         migrarAte(bancoNovo, "5");
 
-        // 2. Dados antigos: a Ana com 2 transações, o Bruno com 1 e a Carla sem nenhuma.
+        // 2. Dados antigos:
+        //    - a Ana tem 3 transações, gravadas fora de ordem: a mais antiga (10/03) não é a primeira;
+        //    - o Bruno tem 1, mais recente que a mais antiga da Ana (se a migration usasse a data
+        //      mais antiga de TODOS os usuários, ele receberia 10/03 e o teste pegaria);
+        //    - a Carla não tem nenhuma.
         Long ana = criarUsuario(jdbc, "ana");
         Long bruno = criarUsuario(jdbc, "bruno");
         Long carla = criarUsuario(jdbc, "carla");
-        criarTransacao(jdbc, ana, "Compras da Ana");
-        criarTransacao(jdbc, ana, "Feira da Ana");
-        criarTransacao(jdbc, bruno, "Compras do Bruno");
+        criarTransacao(jdbc, ana, "Compras da Ana", "2026-11-25");
+        criarTransacao(jdbc, ana, "Aluguel da Ana", "2026-03-10");
+        criarTransacao(jdbc, ana, "Feira da Ana", "2026-08-01");
+        criarTransacao(jdbc, bruno, "Compras do Bruno", "2026-09-15");
+        List<Long> transacoesAntes = jdbc.queryForList("SELECT id FROM transacao ORDER BY id", Long.class);
 
         // 3. Aplica a V6.
         migrarAte(bancoNovo, "6");
 
-        // Cada usuário ganhou exatamente uma Carteira, zerada a partir do dia da migration.
+        // Cada usuário ganhou exatamente uma Carteira, com saldo zero.
         List<Map<String, Object>> contas = jdbc.queryForList(
-                "SELECT usuario_id, nome, tipo, saldo_inicial, data_saldo_inicial FROM conta ORDER BY usuario_id");
+                "SELECT usuario_id, nome, tipo, saldo_inicial FROM conta ORDER BY usuario_id");
         assertThat(contas).extracting(c -> ((Number) c.get("usuario_id")).longValue()).containsExactly(ana, bruno, carla);
         assertThat(contas).extracting(c -> c.get("nome")).containsOnly("Carteira");
         assertThat(contas).extracting(c -> c.get("tipo")).containsOnly("CARTEIRA");
         assertThat(contas).extracting(c -> c.get("saldo_inicial").toString()).containsOnly("0.00");
-        assertThat(contas).extracting(c -> c.get("data_saldo_inicial").toString()).containsOnly(LocalDate.now().toString());
 
-        // Nenhuma transação foi apagada, e cada uma está na Carteira do próprio dono.
-        Integer total = jdbc.queryForObject("SELECT COUNT(*) FROM transacao", Integer.class);
+        // (a) Usuário com várias transações: a data do saldo inicial é a da mais antiga.
+        assertThat(dataDaCarteira(jdbc, ana)).isEqualTo(LocalDate.of(2026, 3, 10));
+        // ...e é calculada por usuário: o Bruno fica com a data da transação dele.
+        assertThat(dataDaCarteira(jdbc, bruno)).isEqualTo(LocalDate.of(2026, 9, 15));
+        // (b) Usuário sem transações: a data de hoje.
+        assertThat(dataDaCarteira(jdbc, carla)).isEqualTo(LocalDate.now());
+
+        // (c) Nenhuma transação foi apagada (mesmos IDs de antes)...
+        List<Long> transacoesDepois = jdbc.queryForList("SELECT id FROM transacao ORDER BY id", Long.class);
+        assertThat(transacoesDepois).isEqualTo(transacoesAntes);
+        // ...e todas estão na Carteira do próprio dono.
         Integer naCarteiraDoDono = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM transacao t JOIN conta c ON c.id = t.conta_id
                 WHERE c.usuario_id = t.usuario_id AND c.nome = 'Carteira'
                 """, Integer.class);
-        assertThat(total).isEqualTo(3);
-        assertThat(naCarteiraDoDono).isEqualTo(3);
+        assertThat(naCarteiraDoDono).isEqualTo(transacoesAntes.size());
 
         // A coluna terminou NOT NULL.
         String aceitaNulo = jdbc.queryForObject("""
@@ -70,11 +83,17 @@ class MigracaoV6Test extends MigracaoTestBase {
         return id;
     }
 
-    private void criarTransacao(JdbcTemplate jdbc, Long usuarioId, String descricao) {
+    private void criarTransacao(JdbcTemplate jdbc, Long usuarioId, String descricao, String data) {
         jdbc.update("""
                 INSERT INTO transacao (descricao, valor, data, tipo, categoria_id, usuario_id)
-                SELECT ?, 50.00, DATE '2026-11-25', 'DESPESA', id, usuario_id
+                SELECT ?, 50.00, CAST(? AS DATE), 'DESPESA', id, usuario_id
                 FROM categoria WHERE usuario_id = ? AND sem_categoria
-                """, descricao, usuarioId);
+                """, descricao, data, usuarioId);
+    }
+
+    private LocalDate dataDaCarteira(JdbcTemplate jdbc, Long usuarioId) {
+        return jdbc.queryForObject(
+                "SELECT data_saldo_inicial FROM conta WHERE usuario_id = ? AND nome = 'Carteira'",
+                LocalDate.class, usuarioId);
     }
 }

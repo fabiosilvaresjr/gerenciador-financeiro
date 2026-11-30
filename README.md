@@ -88,7 +88,8 @@ A API sobe em `http://localhost:8080`. O Flyway aplica as migrations na primeira
 > A migration V5 não apaga nada: cria a categoria "Sem categoria" de cada usuário que já existe.
 >
 > A migration V6 também não apaga nada: cria a conta "Carteira" de cada usuário que já existe e coloca nela as
-> transações que ele já tinha.
+> transações que ele já tinha. A data do saldo inicial dessa Carteira é a da transação mais antiga do usuário
+> (ou a de hoje, se ele não tiver nenhuma), para que essas transações entrem no saldo.
 
 > Se aparecer `class file version 65.0 ... up to 61.0`, o `java` do terminal não é o 21. Rode com
 > `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./mvnw spring-boot:run` (ajuste o caminho do seu JDK 21).

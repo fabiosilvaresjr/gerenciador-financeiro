@@ -16,8 +16,13 @@ CREATE TABLE conta (
 CREATE INDEX idx_conta_usuario ON conta(usuario_id);
 
 -- Cada usuário que já existe ganha uma "Carteira" (os novos ganham no cadastro).
+-- A data do saldo inicial é a da transação mais antiga do usuário, para que as transações
+-- movidas para a Carteira logo abaixo fiquem dentro do saldo (o saldo conta só as transações
+-- a partir dessa data). Usuário sem transações: a data de hoje.
 INSERT INTO conta (usuario_id, nome, tipo, saldo_inicial, data_saldo_inicial)
-SELECT id, 'Carteira', 'CARTEIRA', 0.00, CURRENT_DATE FROM usuarios;
+SELECT u.id, 'Carteira', 'CARTEIRA', 0.00,
+       COALESCE((SELECT MIN(t.data) FROM transacao t WHERE t.usuario_id = u.id), CURRENT_DATE)
+FROM usuarios u;
 
 -- Transação → conta. Em três passos, para não perder as transações que já existem:
 -- 1) a coluna nasce aceitando nulo; 2) cada transação vai para a Carteira do próprio dono;
