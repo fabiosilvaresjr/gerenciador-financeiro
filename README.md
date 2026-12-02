@@ -274,14 +274,8 @@ código-fonte, com as linhas cobertas em verde, as não cobertas em vermelho e o
 Na mesma pasta ficam `jacoco.xml` e `jacoco.csv`, para ferramentas. O código gerado pelo Lombok fica fora da conta
 (`lombok.config`).
 
-Números atuais (2026-11-27, 47 testes):
-
-| Métrica | Cobertura |
-|---|---|
-| Linhas | 96% (223/232) |
-| Branches | 64% (14/22) |
-| Métodos | 95% (76/80) |
-| Instruções | 96% (998/1042) |
-
 No GitHub Actions o mesmo relatório é publicado como artefato `relatorio-jacoco` em cada execução do workflow
-(aba **Actions** → execução → **Artifacts**).
+(aba **Actions** → execução → **Artifacts**). Baixe o `.zip`, extraia e abra o `index.html`.
+
+Este README não traz os percentuais de cobertura, porque eles mudam a cada tarefa e ficariam desatualizados. Para
+saber os números do momento, gere o relatório localmente ou abra o artefato da última execução do CI.
