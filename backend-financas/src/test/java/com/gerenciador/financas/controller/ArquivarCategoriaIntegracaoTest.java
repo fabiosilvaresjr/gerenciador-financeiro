@@ -151,7 +151,7 @@ class ArquivarCategoriaIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Compras", "10.00", "2026-11-28", "DESPESA", mercado)))
+                        .content(transacaoJson("Compras", "10.00", "2026-11-28", "DESPESA", mercado, carteira(auth))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value(MENSAGEM_ARQUIVADA));
@@ -180,7 +180,7 @@ class ArquivarCategoriaIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(put("/api/transacoes/{id}", transacao)
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Compras da semana", "75.00", "2026-11-25", "DESPESA", mercado)))
+                        .content(transacaoJson("Compras da semana", "75.00", "2026-11-25", "DESPESA", mercado, carteira(auth))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valor").value(75.00))
                 .andExpect(jsonPath("$.categoria.id").value(mercado));
@@ -195,7 +195,7 @@ class ArquivarCategoriaIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(put("/api/transacoes/{id}", transacao)
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Cinema", "50.00", "2026-11-25", "DESPESA", mercado)))
+                        .content(transacaoJson("Cinema", "50.00", "2026-11-25", "DESPESA", mercado, carteira(auth))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value(MENSAGEM_ARQUIVADA));
 
@@ -213,7 +213,7 @@ class ArquivarCategoriaIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Compras", "10.00", "2026-11-28", "DESPESA", mercado)))
+                        .content(transacaoJson("Compras", "10.00", "2026-11-28", "DESPESA", mercado, carteira(auth))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.categoria.id").value(mercado));
     }

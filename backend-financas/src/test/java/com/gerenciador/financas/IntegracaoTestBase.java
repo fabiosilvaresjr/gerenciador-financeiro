@@ -15,7 +15,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -65,7 +67,7 @@ public abstract class IntegracaoTestBase {
     @BeforeEach
     void limparBanco() {
         // "roles" fica: é preenchida pela migration V2 e não muda nos testes.
-        jdbcTemplate.execute("TRUNCATE TABLE refresh_token, transacao, categoria, usuario_roles, usuarios RESTART IDENTITY");
+        jdbcTemplate.execute("TRUNCATE TABLE refresh_token, transacao, conta, categoria, usuario_roles, usuarios RESTART IDENTITY");
     }
 
     // ---------- Atalhos usados pelos testes ----------
@@ -112,16 +114,29 @@ public abstract class IntegracaoTestBase {
         MvcResult resultado = mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson(descricao, "50.00", "2026-11-25", "DESPESA", categoriaId)))
+                        .content(transacaoJson(descricao, "50.00", "2026-11-25", "DESPESA", categoriaId, carteira(auth))))
                 .andExpect(status().isCreated())
                 .andReturn();
         return lerId(resultado);
     }
 
-    protected String transacaoJson(String descricao, String valor, String data, String tipo, Long categoriaId) {
+    protected String transacaoJson(String descricao, String valor, String data, String tipo,
+            Long categoriaId, Long contaId) {
         return """
-                {"descricao": "%s", "valor": %s, "data": "%s", "tipo": "%s", "categoriaId": %d}
-                """.formatted(descricao, valor, data, tipo, categoriaId);
+                {"descricao": "%s", "valor": %s, "data": "%s", "tipo": "%s", "categoriaId": %d, "contaId": %d}
+                """.formatted(descricao, valor, data, tipo, categoriaId, contaId);
+    }
+
+    /** ID da "Carteira" que o usuário do token ganhou no cadastro. */
+    protected Long carteira(String auth) throws Exception {
+        MvcResult resultado = mockMvc.perform(get("/api/contas").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andReturn();
+        List<Number> ids = JsonPath.read(corpo(resultado), "$[?(@.nome == 'Carteira')].id");
+        if (ids.size() != 1) {
+            throw new IllegalStateException("Esperava uma Carteira, achei " + ids.size());
+        }
+        return ids.get(0).longValue();
     }
 
     protected Long lerId(MvcResult resultado) throws Exception {

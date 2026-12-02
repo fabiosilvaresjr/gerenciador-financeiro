@@ -36,7 +36,12 @@ public class Transacao {
     @JoinColumn(name = "categoria_id", nullable = false)
     private Categoria categoria;
 
-    // Dono da transação. Tem que ser o mesmo dono da categoria (regra garantida no TransacaoService).
+    // Conta onde a transação aconteceu. Também tem que ser do mesmo dono.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "conta_id", nullable = false)
+    private Conta conta;
+
+    // Dono da transação. Tem que ser o mesmo dono da categoria e da conta (regra garantida no TransacaoService).
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "usuario_id", nullable = false)
     private Usuario usuario;

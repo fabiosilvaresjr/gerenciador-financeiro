@@ -22,6 +22,7 @@ public class TransacaoResponseDTO {
     private LocalDate data;
     private TipoTransacao tipo;
     private CategoriaResponseDTO categoria;
+    private ContaResponseDTO conta;
 
     public static TransacaoResponseDTO fromEntity(Transacao transacao) {
         return TransacaoResponseDTO.builder()
@@ -31,6 +32,7 @@ public class TransacaoResponseDTO {
                 .data(transacao.getData())
                 .tipo(transacao.getTipo())
                 .categoria(transacao.getCategoria() != null ? CategoriaResponseDTO.fromEntity(transacao.getCategoria()) : null)
+                .conta(ContaResponseDTO.fromEntity(transacao.getConta()))
                 .build();
     }
 }

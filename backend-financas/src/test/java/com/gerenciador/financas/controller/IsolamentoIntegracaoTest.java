@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Isolamento entre usuários: a Ana (usuário A) tem uma categoria e uma transação, e o Bruno
+ * Isolamento entre usuários: a Ana (usuário A) tem uma categoria, uma conta e uma transação, e o Bruno
  * (usuário B) tenta listar, ler, alterar e apagar esses dados com o próprio token.
  *
  * A resposta esperada é sempre 404, a mesma de um ID que não existe, para a API não revelar
@@ -31,6 +31,7 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
     private Long categoriaDaAna;
     private Long transacaoDaAna;
     private Long categoriaDoBruno;
+    private Long contaDaAna;
 
     @BeforeEach
     void prepararDadosDosDoisUsuarios() throws Exception {
@@ -41,6 +42,8 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
         transacaoDaAna = criarTransacao(authAna, "Compras da Ana", categoriaDaAna);
 
         categoriaDoBruno = criarCategoria(authBruno, "Mercado do Bruno");
+
+        contaDaAna = carteira(authAna); // a transação da Ana está nela
     }
 
     // ---------- Categorias ----------
@@ -137,7 +140,7 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(put("/api/transacoes/{id}", transacaoDaAna)
                         .header("Authorization", authBruno)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Alterada pelo Bruno", "1.00", "2026-01-01", "RECEITA", categoriaDoBruno)))
+                        .content(transacaoJson("Alterada pelo Bruno", "1.00", "2026-01-01", "RECEITA", categoriaDoBruno, carteira(authBruno))))
                 .andExpect(status().isNotFound());
 
         conferirTransacaoDaAnaIntacta();
@@ -156,7 +159,7 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(post("/api/transacoes")
                         .header("Authorization", authBruno)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Usando a categoria da Ana", "10.00", "2026-11-25", "DESPESA", categoriaDaAna)))
+                        .content(transacaoJson("Usando a categoria da Ana", "10.00", "2026-11-25", "DESPESA", categoriaDaAna, carteira(authBruno))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Categoria não encontrada com o ID: " + categoriaDaAna));
 
@@ -173,7 +176,7 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
         mockMvc.perform(put("/api/transacoes/{id}", transacaoDoBruno)
                         .header("Authorization", authBruno)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(transacaoJson("Compras do Bruno", "50.00", "2026-11-25", "DESPESA", categoriaDaAna)))
+                        .content(transacaoJson("Compras do Bruno", "50.00", "2026-11-25", "DESPESA", categoriaDaAna, carteira(authBruno))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Categoria não encontrada com o ID: " + categoriaDaAna));
 
@@ -182,7 +185,85 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(jsonPath("$.categoria.id").value(categoriaDoBruno));
     }
 
+    // ---------- Contas ----------
+
+    @Test
+    void listagemDeContasMostraSoAsDoProprioUsuario() throws Exception {
+        Long carteiraDoBruno = carteira(authBruno);
+
+        mockMvc.perform(get("/api/contas").header("Authorization", authBruno))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(carteiraDoBruno));
+    }
+
+    @Test
+    void buscarContaDeOutroUsuarioResponde404() throws Exception {
+        mockMvc.perform(get("/api/contas/{id}", contaDaAna).header("Authorization", authBruno))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: " + contaDaAna));
+    }
+
+    @Test
+    void atualizarContaDeOutroUsuarioResponde404ENaoAltera() throws Exception {
+        mockMvc.perform(put("/api/contas/{id}", contaDaAna)
+                        .header("Authorization", authBruno)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"nome": "Alterada pelo Bruno", "tipo": "CORRENTE", "saldoInicial": 1000000, "dataSaldoInicial": "2026-01-01"}
+                                """))
+                .andExpect(status().isNotFound());
+
+        conferirContaDaAnaIntacta();
+    }
+
+    @Test
+    void excluirContaComTransacoesDeOutroUsuarioResponde404EnaoO409() throws Exception {
+        // O 409 ("possui transações") revelaria que a conta existe; o dono é conferido antes.
+        mockMvc.perform(delete("/api/contas/{id}", contaDaAna).header("Authorization", authBruno))
+                .andExpect(status().isNotFound());
+
+        conferirContaDaAnaIntacta();
+        conferirTransacaoDaAnaIntacta();
+    }
+
+    @Test
+    void criarTransacaoNaContaDeOutroUsuarioResponde404ENaoGrava() throws Exception {
+        mockMvc.perform(post("/api/transacoes")
+                        .header("Authorization", authBruno)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transacaoJson("Na conta da Ana", "10.00", "2026-11-25", "DESPESA", categoriaDoBruno, contaDaAna)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: " + contaDaAna));
+
+        Integer totalDeTransacoes = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM transacao", Integer.class);
+        assertThat(totalDeTransacoes).isEqualTo(1);
+    }
+
+    @Test
+    void moverPropriaTransacaoParaContaDeOutroUsuarioResponde404ENaoAltera() throws Exception {
+        Long carteiraDoBruno = carteira(authBruno);
+        Long transacaoDoBruno = criarTransacao(authBruno, "Compras do Bruno", categoriaDoBruno);
+
+        mockMvc.perform(put("/api/transacoes/{id}", transacaoDoBruno)
+                        .header("Authorization", authBruno)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transacaoJson("Compras do Bruno", "50.00", "2026-11-25", "DESPESA", categoriaDoBruno, contaDaAna)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/transacoes/{id}", transacaoDoBruno).header("Authorization", authBruno))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conta.id").value(carteiraDoBruno));
+    }
+
     // ---------- Conferências com o token da Ana ----------
+
+    private void conferirContaDaAnaIntacta() throws Exception {
+        mockMvc.perform(get("/api/contas/{id}", contaDaAna).header("Authorization", authAna))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nome").value("Carteira"))
+                .andExpect(jsonPath("$.saldoInicial").value(0));
+    }
 
     private void conferirCategoriaDaAnaIntacta() throws Exception {
         mockMvc.perform(get("/api/categorias/{id}", categoriaDaAna).header("Authorization", authAna))
@@ -198,6 +279,7 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(jsonPath("$.valor").value(50.00))
                 .andExpect(jsonPath("$.data").value("2026-11-25"))
                 .andExpect(jsonPath("$.tipo").value("DESPESA"))
-                .andExpect(jsonPath("$.categoria.id").value(categoriaDaAna));
+                .andExpect(jsonPath("$.categoria.id").value(categoriaDaAna))
+                .andExpect(jsonPath("$.conta.id").value(contaDaAna));
     }
 }

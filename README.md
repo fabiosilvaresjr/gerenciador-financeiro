@@ -18,7 +18,7 @@ Hoje existe só o back-end; o front-end Angular e o restante do MVP estão plane
 docker-compose.yml         # PostgreSQL 16 (banco "financas")
 backend-financas/          # API Spring Boot
   .env.example             # modelo do .env (segredos locais, fora do Git)
-  src/main/resources/db/migration/   # migrations Flyway (V1 a V5)
+  src/main/resources/db/migration/   # migrations Flyway (V1 a V6)
 ```
 
 ## 1. Configurar o `.env`
@@ -79,12 +79,17 @@ Em `backend-financas/` (o banco precisa estar no ar):
 ```
 
 A API sobe em `http://localhost:8080`. O Flyway aplica as migrations na primeira execução
-(tabelas `categoria`, `transacao`, `usuarios`, `roles`, `usuario_roles` e os papéis `ROLE_USER`/`ROLE_ADMIN`).
+(tabelas `categoria`, `conta`, `transacao`, `usuarios`, `roles`, `usuario_roles`, `refresh_token` e os papéis
+`ROLE_USER`/`ROLE_ADMIN`).
 
 > A migration V3 dá um dono (`usuario_id`) a categorias e transações e, para isso, **apaga as categorias e
 > transações que já existiam** no banco (eram só dados de teste). Os usuários continuam.
 >
 > A migration V5 não apaga nada: cria a categoria "Sem categoria" de cada usuário que já existe.
+>
+> A migration V6 também não apaga nada: cria a conta "Carteira" de cada usuário que já existe e coloca nela as
+> transações que ele já tinha. A data do saldo inicial dessa Carteira é a da transação mais antiga do usuário
+> (ou a de hoje, se ele não tiver nenhuma), para que essas transações entrem no saldo.
 
 > Se aparecer `class file version 65.0 ... up to 61.0`, o `java` do terminal não é o 21. Rode com
 > `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./mvnw spring-boot:run` (ajuste o caminho do seu JDK 21).
@@ -101,7 +106,8 @@ curl -X POST http://localhost:8080/api/auth/register \
 ```
 
 No cadastro, o usuário já ganha as próprias categorias padrão: Alimentação, Moradia, Transporte, Saúde, Educação,
-Lazer, Salário e Outros, além da "Sem categoria" (ver [Arquivar categoria e "Sem categoria"](#arquivar-categoria-e-sem-categoria)).
+Lazer, Salário e Outros, além da "Sem categoria" (ver [Arquivar categoria e "Sem categoria"](#arquivar-categoria-e-sem-categoria)),
+e a conta "Carteira" (ver [Contas](#contas)).
 Elas são criadas na mesma transação do usuário: se uma parte falhar, nada é gravado.
 
 Fazer login e pegar o token (público):
@@ -163,12 +169,29 @@ porque a API não consulta o banco para validar o JWT.
 | `GET`, `POST` | `/api/categorias` | token (`?incluirArquivadas=true` lista também as arquivadas) |
 | `GET`, `PUT`, `DELETE` | `/api/categorias/{id}` | token |
 | `PATCH` | `/api/categorias/{id}/arquivar` e `/desarquivar` | token |
+| `GET`, `POST` | `/api/contas` | token |
+| `GET`, `PUT`, `DELETE` | `/api/contas/{id}` | token |
 | `GET`, `POST` | `/api/transacoes` | token |
 | `GET`, `PUT`, `DELETE` | `/api/transacoes/{id}` | token |
 
-Categorias e transações pertencem ao usuário do token: cada um só lista, lê, altera e apaga os próprios dados.
-O ID de outro usuário responde `404`, igual a um ID que não existe. A categoria de uma transação também tem
-que ser do mesmo usuário (senão, `404`).
+Categorias, contas e transações pertencem ao usuário do token: cada um só lista, lê, altera e apaga os próprios
+dados. O ID de outro usuário responde `404`, igual a um ID que não existe. A categoria e a conta de uma transação
+também têm que ser do mesmo usuário (senão, `404`).
+
+### Contas
+
+Toda transação acontece numa conta (`contaId` é obrigatório). Uma conta tem `nome`, `tipo` (`CORRENTE`, `CARTEIRA`,
+`POUPANCA` ou `INVESTIMENTO`), `saldoInicial` (pode ser negativo) e `dataSaldoInicial`, a data em que esse saldo
+valia. No cadastro, o usuário ganha a "Carteira", com saldo zero a partir do dia do cadastro. Uma conta com
+transações não pode ser excluída (`409`). O saldo atual ainda não é devolvido; ele vai ser calculado a partir das
+transações, sem coluna gravada.
+
+```bash
+curl -X POST http://localhost:8080/api/contas -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"nome":"Nubank","tipo":"CORRENTE","saldoInicial":1500.00,"dataSaldoInicial":"2026-11-01"}'
+# 201 → {"id":2,"nome":"Nubank","tipo":"CORRENTE","saldoInicial":1500.00,"dataSaldoInicial":"2026-11-01"}
+```
 
 ### Arquivar categoria e "Sem categoria"
 
@@ -185,8 +208,8 @@ curl -X PATCH http://localhost:8080/api/categorias/1/arquivar -H "Authorization:
 
 curl -X POST http://localhost:8080/api/transacoes -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"descricao":"Pix","valor":20.00,"data":"2026-11-28","tipo":"DESPESA"}'
-# 201 → {..., "categoria":{"id":9,"nome":"Sem categoria","arquivada":false,"semCategoria":true}}
+  -d '{"descricao":"Pix","valor":20.00,"data":"2026-11-28","tipo":"DESPESA","contaId":1}'
+# 201 → {..., "categoria":{"id":9,"nome":"Sem categoria",...}, "conta":{"id":1,"nome":"Carteira",...}}
 ```
 
 ## Testes
@@ -217,7 +240,7 @@ O que é coberto (`src/test/java/.../controller/`):
 - `CategoriaIntegracaoTest` e `TransacaoIntegracaoTest`: CRUD completo, 404 para ID inexistente, 400 de validação,
   409 ao excluir categoria com transações (e a transação continua existindo) e 404 ao criar transação com categoria inexistente.
 - `IsolamentoIntegracaoTest`: o usuário B não vê os dados do usuário A na listagem e recebe 404 ao ler, alterar ou
-  apagar a categoria ou a transação de A, ou ao usar a categoria de A numa transação. Depois de cada tentativa, o teste
+  apagar a categoria, a conta ou a transação de A, ou ao usar a categoria ou a conta de A numa transação. Depois de cada tentativa, o teste
   confere com o token de A que os dados dele continuam iguais.
 - `CategoriasPadraoIntegracaoTest`: o cadastro cria as 8 categorias padrão e a "Sem categoria", uma cópia para cada usuário, que podem ser
   usadas em transações; um cadastro recusado (409) não cria categorias; e, se a criação das categorias falhar
@@ -227,8 +250,12 @@ O que é coberto (`src/test/java/.../controller/`):
   nova ou ao mover uma transação para ela, e a transação antiga que continua com ela e pode ser editada.
 - `SemCategoriaIntegracaoTest`: transação sem `categoriaId` vai para a "Sem categoria" do próprio usuário; ela não pode
   ser arquivada, renomeada nem excluída; e o banco recusa uma segunda "Sem categoria" ou arquivá-la direto no SQL.
-- `MigracaoV5Test`: aplica as migrations até a V4 num banco separado, grava usuários e dados "antigos" e aí aplica a
-  V5, conferindo que cada usuário ganhou a sua "Sem categoria" e que nada foi arquivado ou perdido.
+- `ContaIntegracaoTest`: CRUD de conta, a "Carteira" do cadastro, 400 de validação (inclusive saldo com mais de 2
+  casas), 409 ao excluir conta com transações, e a conta dentro da transação (criar, mudar de conta, conta inexistente).
+- `MigracaoV5Test` e `MigracaoV6Test`: aplicam as migrations até a versão anterior num banco separado, gravam usuários
+  e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada usuário sem arquivar nada; a V6
+  dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar nenhuma. A parte comum fica em
+  `MigracaoTestBase`.
 
 A configuração comum (container, propriedades, limpeza das tabelas antes de cada teste e atalhos como
 `registrarELogar`) fica em `IntegracaoTestBase`.

@@ -3,6 +3,7 @@ package com.gerenciador.financas.service;
 import com.gerenciador.financas.dto.TransacaoRequestDTO;
 import com.gerenciador.financas.dto.TransacaoResponseDTO;
 import com.gerenciador.financas.model.Categoria;
+import com.gerenciador.financas.model.Conta;
 import com.gerenciador.financas.model.Transacao;
 import com.gerenciador.financas.repository.TransacaoRepository;
 import com.gerenciador.financas.repository.UsuarioRepository;
@@ -17,7 +18,7 @@ import java.util.stream.Collectors;
 /**
  * Todos os métodos recebem o ID do usuário logado (vindo do token) e só trabalham com as
  * transações dele. A transação de outro usuário é tratada como inexistente (404), e a categoria
- * informada também precisa ser do usuário.
+ * e a conta informadas também precisam ser do usuário.
  */
 @Service
 @RequiredArgsConstructor
@@ -25,6 +26,7 @@ public class TransacaoService {
 
     private final TransacaoRepository transacaoRepository;
     private final CategoriaService categoriaService;
+    private final ContaService contaService;
     private final UsuarioRepository usuarioRepository;
 
     @Transactional(readOnly = true)
@@ -43,6 +45,8 @@ public class TransacaoService {
     public TransacaoResponseDTO criar(TransacaoRequestDTO dto, Long usuarioId) {
         // Sem categoria → "Sem categoria"; de outro usuário → 404; arquivada → 409.
         Categoria categoria = categoriaService.buscarParaTransacao(dto.getCategoriaId(), usuarioId);
+        // Conta de outro usuário → 404, igual a uma conta que não existe.
+        Conta conta = contaService.buscarDoUsuario(dto.getContaId(), usuarioId);
 
         Transacao transacao = Transacao.builder()
                 .descricao(dto.getDescricao())
@@ -50,6 +54,7 @@ public class TransacaoService {
                 .data(dto.getData())
                 .tipo(dto.getTipo())
                 .categoria(categoria)
+                .conta(conta)
                 .usuario(usuarioRepository.getReferenceById(usuarioId))
                 .build();
 
@@ -61,12 +66,14 @@ public class TransacaoService {
     public TransacaoResponseDTO atualizar(Long id, TransacaoRequestDTO dto, Long usuarioId) {
         Transacao transacao = buscarDoUsuario(id, usuarioId);
         Categoria categoria = categoriaDaAtualizacao(transacao, dto.getCategoriaId(), usuarioId);
+        Conta conta = contaService.buscarDoUsuario(dto.getContaId(), usuarioId);
 
         transacao.setDescricao(dto.getDescricao());
         transacao.setValor(dto.getValor());
         transacao.setData(dto.getData());
         transacao.setTipo(dto.getTipo());
         transacao.setCategoria(categoria);
+        transacao.setConta(conta);
 
         Transacao atualizada = transacaoRepository.save(transacao);
         return TransacaoResponseDTO.fromEntity(atualizada);

@@ -35,4 +35,7 @@ public class TransacaoRequestDTO {
 
     // Opcional: sem categoria, a transação vai para a "Sem categoria" do usuário.
     private Long categoriaId;
+
+    @NotNull(message = "O ID da conta é obrigatório")
+    private Long contaId;
 }
