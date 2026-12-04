@@ -4,6 +4,7 @@ import com.gerenciador.financas.dto.ContaRequestDTO;
 import com.gerenciador.financas.dto.ContaResponseDTO;
 import com.gerenciador.financas.model.Conta;
 import com.gerenciador.financas.model.TipoConta;
+import com.gerenciador.financas.model.TipoTransacao;
 import com.gerenciador.financas.model.Usuario;
 import com.gerenciador.financas.repository.ContaRepository;
 import com.gerenciador.financas.repository.TransacaoRepository;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -23,6 +25,9 @@ import java.util.stream.Collectors;
 /**
  * Mesmo padrão do CategoriaService: todos os métodos recebem o ID do usuário logado e só
  * trabalham com as contas dele. A conta de outro usuário é tratada como inexistente (404).
+ *
+ * O saldo não fica gravado em lugar nenhum: é calculado a cada resposta a partir do saldo inicial
+ * e das transações (ver comSaldo), para nunca ficar diferente delas.
  */
 @Service
 @RequiredArgsConstructor
@@ -34,17 +39,19 @@ public class ContaService {
     private final ContaRepository contaRepository;
     private final TransacaoRepository transacaoRepository;
     private final UsuarioRepository usuarioRepository;
+    // Diz que dia é hoje (no fuso de Brasília). Ver RelogioConfig.
+    private final Clock relogio;
 
     @Transactional(readOnly = true)
     public List<ContaResponseDTO> listar(Long usuarioId) {
         return contaRepository.findByUsuarioId(usuarioId).stream()
-                .map(ContaResponseDTO::fromEntity)
+                .map(this::comSaldo)
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public ContaResponseDTO buscarPorId(Long id, Long usuarioId) {
-        return ContaResponseDTO.fromEntity(buscarDoUsuario(id, usuarioId));
+        return comSaldo(buscarDoUsuario(id, usuarioId));
     }
 
     @Transactional
@@ -56,7 +63,7 @@ public class ContaService {
                 .dataSaldoInicial(dto.getDataSaldoInicial())
                 .usuario(usuarioRepository.getReferenceById(usuarioId))
                 .build();
-        return ContaResponseDTO.fromEntity(contaRepository.save(conta));
+        return comSaldo(contaRepository.save(conta));
     }
 
     /**
@@ -69,7 +76,7 @@ public class ContaService {
                 .nome(CARTEIRA)
                 .tipo(TipoConta.CARTEIRA)
                 .saldoInicial(BigDecimal.ZERO)
-                .dataSaldoInicial(LocalDate.now())
+                .dataSaldoInicial(LocalDate.now(relogio))
                 .usuario(usuario)
                 .build();
         contaRepository.save(carteira);
@@ -82,7 +89,7 @@ public class ContaService {
         conta.setTipo(dto.getTipo());
         conta.setSaldoInicial(dto.getSaldoInicial());
         conta.setDataSaldoInicial(dto.getDataSaldoInicial());
-        return ContaResponseDTO.fromEntity(contaRepository.save(conta));
+        return comSaldo(contaRepository.save(conta));
     }
 
     @Transactional
@@ -94,6 +101,22 @@ public class ContaService {
                     "A conta possui transações e não pode ser excluída.");
         }
         contaRepository.delete(conta);
+    }
+
+    /**
+     * Monta a resposta da conta com o saldo calculado:
+     * saldoAtual = saldo inicial + (receitas − despesas com data entre a dataSaldoInicial e hoje).
+     *
+     * - Transação anterior à dataSaldoInicial: aceita, mas fica fora do saldo e é contada em
+     *   transacoesForaDoSaldo (o saldo inicial já "contém" o que aconteceu antes dessa data).
+     * - Transação futura: ainda não aconteceu, então também fica fora; entra sozinha quando o dia chegar.
+     */
+    private ContaResponseDTO comSaldo(Conta conta) {
+        LocalDate hoje = LocalDate.now(relogio);
+        BigDecimal movimento = transacaoRepository.somarMovimento(
+                conta.getId(), conta.getDataSaldoInicial(), hoje, TipoTransacao.RECEITA);
+        long foraDoSaldo = transacaoRepository.countByContaIdAndDataBefore(conta.getId(), conta.getDataSaldoInicial());
+        return ContaResponseDTO.fromEntity(conta, conta.getSaldoInicial().add(movimento), foraDoSaldo);
     }
 
     /**

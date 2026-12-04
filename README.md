@@ -90,6 +90,9 @@ A API sobe em `http://localhost:8080`. O Flyway aplica as migrations na primeira
 > A migration V6 também não apaga nada: cria a conta "Carteira" de cada usuário que já existe e coloca nela as
 > transações que ele já tinha. A data do saldo inicial dessa Carteira é a da transação mais antiga do usuário
 > (ou a de hoje, se ele não tiver nenhuma), para que essas transações entrem no saldo.
+>
+> A migration V7 só troca o índice de `transacao.conta_id` por um índice composto `(conta_id, data)`, usado pelo
+> cálculo do saldo.
 
 > Se aparecer `class file version 65.0 ... up to 61.0`, o `java` do terminal não é o 21. Rode com
 > `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./mvnw spring-boot:run` (ajuste o caminho do seu JDK 21).
@@ -183,15 +186,49 @@ também têm que ser do mesmo usuário (senão, `404`).
 Toda transação acontece numa conta (`contaId` é obrigatório). Uma conta tem `nome`, `tipo` (`CORRENTE`, `CARTEIRA`,
 `POUPANCA` ou `INVESTIMENTO`), `saldoInicial` (pode ser negativo) e `dataSaldoInicial`, a data em que esse saldo
 valia. No cadastro, o usuário ganha a "Carteira", com saldo zero a partir do dia do cadastro. Uma conta com
-transações não pode ser excluída (`409`). O saldo atual ainda não é devolvido; ele vai ser calculado a partir das
-transações, sem coluna gravada.
+transações não pode ser excluída (`409`).
 
 ```bash
 curl -X POST http://localhost:8080/api/contas -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"nome":"Nubank","tipo":"CORRENTE","saldoInicial":1500.00,"dataSaldoInicial":"2026-11-01"}'
-# 201 → {"id":2,"nome":"Nubank","tipo":"CORRENTE","saldoInicial":1500.00,"dataSaldoInicial":"2026-11-01"}
+# 201 → {"id":2,"nome":"Nubank","tipo":"CORRENTE","saldoInicial":1500.00,"dataSaldoInicial":"2026-11-01",
+#        "saldoAtual":1500.00,"transacoesForaDoSaldo":0}
 ```
+
+#### Saldo da conta
+
+A conta volta com dois campos calculados (não existe coluna de saldo no banco, então o saldo nunca fica diferente
+das transações):
+
+- `saldoAtual` = `saldoInicial` + receitas − despesas da conta com data **entre a `dataSaldoInicial` e hoje**, as
+  duas datas incluídas. "Hoje" é o dia em Brasília (`America/Sao_Paulo`), mesmo que o servidor rode em UTC.
+- `transacoesForaDoSaldo` = quantas transações da conta têm data **anterior** à `dataSaldoInicial`.
+
+Na prática:
+
+| Data da transação | Entra no `saldoAtual`? | `foraDoSaldo` da transação |
+|---|---|---|
+| Antes da `dataSaldoInicial` | não (o saldo inicial já inclui o que aconteceu antes) | `true`, e conta em `transacoesForaDoSaldo` |
+| Na `dataSaldoInicial` até hoje | sim | `false` |
+| Depois de hoje (futura) | ainda não; entra sozinha quando o dia chegar | `false` |
+
+A transação anterior é aceita normalmente (`201`); o `foraDoSaldo: true` é um aviso para o usuário corrigir a data
+dela ou recuar a `dataSaldoInicial` da conta (o saldo se recalcula na hora).
+
+#### A conta dentro da transação
+
+A transação traz a conta **resumida**: só `id`, `nome` e `tipo`, sem `saldoInicial`, `dataSaldoInicial` nem saldo.
+Assim, listar transações não calcula o saldo de cada uma. Para ver o saldo, use `/api/contas`.
+
+```bash
+curl http://localhost:8080/api/transacoes/5 -H "Authorization: Bearer $TOKEN"
+# 200 → {"id":5,"descricao":"Mercado","valor":80.00,"data":"2026-11-28","tipo":"DESPESA",
+#        "categoria":{...}, "conta":{"id":2,"nome":"Nubank","tipo":"CORRENTE"}, "foraDoSaldo":false}
+```
+
+> **Mudança no JSON (item 11):** até a V6, `conta` dentro da transação tinha também `saldoInicial` e
+> `dataSaldoInicial`. Agora tem só `id`, `nome` e `tipo`, e a transação ganhou o campo `foraDoSaldo`.
 
 ### Arquivar categoria e "Sem categoria"
 
@@ -239,9 +276,10 @@ O que é coberto (`src/test/java/.../controller/`):
   mais e header `Authorization` sem o prefixo `Bearer` (token puro ou `Basic`): todos respondem 401 com o corpo JSON padrão.
 - `CategoriaIntegracaoTest` e `TransacaoIntegracaoTest`: CRUD completo, 404 para ID inexistente, 400 de validação,
   409 ao excluir categoria com transações (e a transação continua existindo) e 404 ao criar transação com categoria inexistente.
+  A listagem de transações busca a categoria e a conta na mesma consulta: o número de consultas não cresce com a lista.
 - `IsolamentoIntegracaoTest`: o usuário B não vê os dados do usuário A na listagem e recebe 404 ao ler, alterar ou
   apagar a categoria, a conta ou a transação de A, ou ao usar a categoria ou a conta de A numa transação. Depois de cada tentativa, o teste
-  confere com o token de A que os dados dele continuam iguais.
+  confere com o token de A que os dados dele continuam iguais. O saldo de cada um conta só as próprias transações.
 - `CategoriasPadraoIntegracaoTest`: o cadastro cria as 8 categorias padrão e a "Sem categoria", uma cópia para cada usuário, que podem ser
   usadas em transações; um cadastro recusado (409) não cria categorias; e, se a criação das categorias falhar
   (simulada com `@MockitoSpyBean`), o usuário também não é gravado (rollback).
@@ -251,14 +289,21 @@ O que é coberto (`src/test/java/.../controller/`):
 - `SemCategoriaIntegracaoTest`: transação sem `categoriaId` vai para a "Sem categoria" do próprio usuário; ela não pode
   ser arquivada, renomeada nem excluída; e o banco recusa uma segunda "Sem categoria" ou arquivá-la direto no SQL.
 - `ContaIntegracaoTest`: CRUD de conta, a "Carteira" do cadastro, 400 de validação (inclusive saldo com mais de 2
-  casas), 409 ao excluir conta com transações, e a conta dentro da transação (criar, mudar de conta, conta inexistente).
+  casas), 409 ao excluir conta com transações, e a conta dentro da transação (resumida; criar, mudar de conta, conta inexistente).
+- `SaldoContaIntegracaoTest`: saldo calculado. Conta sem transações (saldo = inicial), receita soma e despesa
+  subtrai, transação no dia da `dataSaldoInicial` entra, a do dia anterior não entra e é sinalizada, a de hoje entra,
+  a futura não entra e não é sinalizada, saldo negativo, centavos exatos (0,10 + 0,20 = 0,30), transação de outra
+  conta não entra, listagem com o saldo de cada conta, e o saldo acompanhando a mudança da `dataSaldoInicial`, a troca
+  de conta e a exclusão de uma transação. Também o **fuso**: às 22h de Brasília (01h UTC do dia seguinte) a
+  transação do dia seguinte ainda é futura. Os testes usam um relógio parado (`IntegracaoTestBase.HOJE`), não o do
+  computador.
 - `MigracaoV5Test` e `MigracaoV6Test`: aplicam as migrations até a versão anterior num banco separado, gravam usuários
   e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada usuário sem arquivar nada; a V6
   dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar nenhuma. A parte comum fica em
   `MigracaoTestBase`.
 
-A configuração comum (container, propriedades, limpeza das tabelas antes de cada teste e atalhos como
-`registrarELogar`) fica em `IntegracaoTestBase`.
+A configuração comum (container, propriedades, relógio parado em `HOJE`, limpeza das tabelas antes de cada teste e
+atalhos como `registrarELogar`) fica em `IntegracaoTestBase`.
 
 ## Cobertura de testes (JaCoCo)
 
