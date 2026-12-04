@@ -154,7 +154,7 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
 
     @Test
     void listagemBuscaCategoriaEContaJuntoComAsTransacoes() throws Exception {
-        // Sem o @EntityGraph do findByUsuarioId, cada categoria e cada conta diferentes da lista
+        // Sem o @EntityGraph do findAll(Specification, Sort), cada categoria e cada conta diferentes da lista
         // custariam uma consulta a mais (N+1). Com ele, o número de consultas não cresce com a lista.
         criarTransacao(auth, "Primeira", categoriaId);
         long consultasComUma = consultasDaListagem(1);

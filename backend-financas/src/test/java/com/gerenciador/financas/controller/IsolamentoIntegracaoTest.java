@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
@@ -13,6 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -125,6 +127,47 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].descricao").value("Compras da Ana"));
+    }
+
+    @Test
+    void filtroPorMesMostraSoAsTransacoesDoProprioUsuario() throws Exception {
+        // As duas transações são do mesmo dia (25/11/2026): o filtro de data sozinho traria as duas.
+        criarTransacao(authBruno, "Compras do Bruno", categoriaDoBruno);
+
+        mockMvc.perform(get("/api/transacoes?mes=2026-11").header("Authorization", authBruno))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].descricao").value("Compras do Bruno"));
+
+        mockMvc.perform(get("/api/transacoes?de=2026-11-25&ate=2026-11-25").header("Authorization", authAna))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].descricao").value("Compras da Ana"));
+    }
+
+    @Test
+    void filtrarPelaCategoriaDeOutroUsuarioResponde404IgualAUmIdInexistente() throws Exception {
+        // Mesma mensagem de uma categoria que não existe, e nenhuma transação da Ana no corpo.
+        mockMvc.perform(get("/api/transacoes?categoriaId=" + categoriaDaAna).header("Authorization", authBruno))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Categoria não encontrada com o ID: " + categoriaDaAna))
+                .andExpect(content().string(not(containsString("Compras da Ana"))));
+
+        mockMvc.perform(get("/api/transacoes?categoriaId=999999").header("Authorization", authBruno))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Categoria não encontrada com o ID: 999999"));
+    }
+
+    @Test
+    void filtrarPelaContaDeOutroUsuarioResponde404IgualAUmIdInexistente() throws Exception {
+        mockMvc.perform(get("/api/transacoes?mes=2026-11&contaId=" + contaDaAna).header("Authorization", authBruno))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: " + contaDaAna))
+                .andExpect(content().string(not(containsString("Compras da Ana"))));
+
+        mockMvc.perform(get("/api/transacoes?mes=2026-11&contaId=999999").header("Authorization", authBruno))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: 999999"));
     }
 
     @Test

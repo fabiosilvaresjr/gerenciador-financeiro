@@ -1,17 +1,24 @@
 package com.gerenciador.financas.service;
 
+import com.gerenciador.financas.dto.FiltroTransacao;
 import com.gerenciador.financas.dto.TransacaoRequestDTO;
 import com.gerenciador.financas.dto.TransacaoResponseDTO;
 import com.gerenciador.financas.model.Categoria;
 import com.gerenciador.financas.model.Conta;
 import com.gerenciador.financas.model.Transacao;
 import com.gerenciador.financas.repository.TransacaoRepository;
+import com.gerenciador.financas.repository.TransacaoSpecs;
 import com.gerenciador.financas.repository.UsuarioRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -29,9 +36,50 @@ public class TransacaoService {
     private final ContaService contaService;
     private final UsuarioRepository usuarioRepository;
 
+    // Mais recentes primeiro; no mesmo dia, a lançada por último (maior id) primeiro. O desempate deixa
+    // a ordem sempre a mesma: sem ele, o banco devolve as transações do mesmo dia em qualquer ordem.
+    private static final Sort MAIS_RECENTES_PRIMEIRO = Sort.by(Sort.Order.desc("data"), Sort.Order.desc("id"));
+
+    /**
+     * Lista as transações do usuário, com os filtros que vierem (todos opcionais e acumulativos:
+     * cada filtro a mais restringe a lista). Sem nenhum filtro, traz todas.
+     *
+     * - mes junto com de/ate, ou de depois de ate → 400.
+     * - categoria ou conta de outro usuário (ou inexistente) → 404, a mesma resposta para os dois casos.
+     */
     @Transactional(readOnly = true)
-    public List<TransacaoResponseDTO> listar(Long usuarioId) {
-        return transacaoRepository.findByUsuarioId(usuarioId).stream()
+    public List<TransacaoResponseDTO> listar(Long usuarioId, FiltroTransacao filtro) {
+        if (filtro.mes() != null && (filtro.de() != null || filtro.ate() != null)) {
+            throw requisicaoInvalida("Use o filtro 'mes' ou o intervalo 'de'/'ate', não os dois juntos.");
+        }
+        if (filtro.de() != null && filtro.ate() != null && filtro.de().isAfter(filtro.ate())) {
+            throw requisicaoInvalida("A data 'de' não pode ser depois da data 'ate'.");
+        }
+
+        // O mês vira um intervalo: do dia 1 ao último dia dele (atEndOfMonth sabe se são 28, 29, 30 ou 31).
+        LocalDate inicio = filtro.mes() != null ? filtro.mes().atDay(1) : filtro.de();
+        LocalDate fim = filtro.mes() != null ? filtro.mes().atEndOfMonth() : filtro.ate();
+
+        // A peça do usuário entra sempre; as outras, só se o filtro veio.
+        Specification<Transacao> filtros = TransacaoSpecs.doUsuario(usuarioId);
+        if (inicio != null) {
+            filtros = filtros.and(TransacaoSpecs.aPartirDe(inicio));
+        }
+        if (fim != null) {
+            filtros = filtros.and(TransacaoSpecs.ate(fim));
+        }
+        if (filtro.categoriaId() != null) {
+            // Só confere o dono (404 se não for do usuário). A categoria arquivada pode ser filtrada:
+            // filtrar é consultar o histórico, não lançar transação nova nela.
+            categoriaService.buscarDoUsuario(filtro.categoriaId(), usuarioId);
+            filtros = filtros.and(TransacaoSpecs.daCategoria(filtro.categoriaId()));
+        }
+        if (filtro.contaId() != null) {
+            contaService.buscarDoUsuario(filtro.contaId(), usuarioId);
+            filtros = filtros.and(TransacaoSpecs.daConta(filtro.contaId()));
+        }
+
+        return transacaoRepository.findAll(filtros, MAIS_RECENTES_PRIMEIRO).stream()
                 .map(TransacaoResponseDTO::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -95,6 +143,10 @@ public class TransacaoService {
             return atual;
         }
         return categoriaService.buscarParaTransacao(categoriaId, usuarioId);
+    }
+
+    private ResponseStatusException requisicaoInvalida(String mensagem) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, mensagem);
     }
 
     private Transacao buscarDoUsuario(Long id, Long usuarioId) {

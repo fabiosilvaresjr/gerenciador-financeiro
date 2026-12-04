@@ -93,6 +93,9 @@ A API sobe em `http://localhost:8080`. O Flyway aplica as migrations na primeira
 >
 > A migration V7 só troca o índice de `transacao.conta_id` por um índice composto `(conta_id, data)`, usado pelo
 > cálculo do saldo.
+>
+> A migration V8 faz o mesmo com `transacao.usuario_id`: o índice vira `(usuario_id, data)`, usado pela listagem
+> de transações filtrada por mês ou intervalo.
 
 > Se aparecer `class file version 65.0 ... up to 61.0`, o `java` do terminal não é o 21. Rode com
 > `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./mvnw spring-boot:run` (ajuste o caminho do seu JDK 21).
@@ -174,7 +177,7 @@ porque a API não consulta o banco para validar o JWT.
 | `PATCH` | `/api/categorias/{id}/arquivar` e `/desarquivar` | token |
 | `GET`, `POST` | `/api/contas` | token |
 | `GET`, `PUT`, `DELETE` | `/api/contas/{id}` | token |
-| `GET`, `POST` | `/api/transacoes` | token |
+| `GET`, `POST` | `/api/transacoes` | token (`GET` aceita os filtros `mes`, `de`, `ate`, `categoriaId` e `contaId`) |
 | `GET`, `PUT`, `DELETE` | `/api/transacoes/{id}` | token |
 
 Categorias, contas e transações pertencem ao usuário do token: cada um só lista, lê, altera e apaga os próprios
@@ -230,6 +233,31 @@ curl http://localhost:8080/api/transacoes/5 -H "Authorization: Bearer $TOKEN"
 > **Mudança no JSON (item 11):** até a V6, `conta` dentro da transação tinha também `saldoInicial` e
 > `dataSaldoInicial`. Agora tem só `id`, `nome` e `tipo`, e a transação ganhou o campo `foraDoSaldo`.
 
+### Filtrar as transações
+
+`GET /api/transacoes` aceita filtros opcionais na URL, que podem ser combinados (cada um a mais restringe a lista):
+
+| Parâmetro | Exemplo | O que traz |
+|---|---|---|
+| `mes` | `?mes=2026-12` | o mês inteiro, do dia 1 ao último dia (o back calcula se são 28, 29, 30 ou 31 dias) |
+| `de` / `ate` | `?de=2026-12-01&ate=2026-12-15` | o intervalo, com **as duas pontas incluídas**; pode vir só um dos dois |
+| `categoriaId` | `?categoriaId=3` | só as transações dessa categoria (inclusive arquivada ou "Sem categoria") |
+| `contaId` | `?contaId=2` | só as transações dessa conta |
+
+- **Sem filtro**, a listagem traz todas as transações do usuário (como antes do item 12).
+- **Ordem:** mais recentes primeiro; no mesmo dia, a lançada por último primeiro (maior `id`).
+- `mes` junto com `de`/`ate`, `de` depois de `ate`, ou um valor fora do formato (`mes=2026-13`, `de=ontem`,
+  `categoriaId=abc`) → `400` no formato JSON padrão de erro, com o nome do parâmetro na mensagem.
+- `categoriaId` ou `contaId` de outro usuário ou inexistente → `404`, com a mesma mensagem nos dois casos.
+
+```bash
+curl "http://localhost:8080/api/transacoes?mes=2026-12&contaId=2" -H "Authorization: Bearer $TOKEN"
+# 200 → [{"id":9,"data":"2026-12-20",...}, {"id":7,"data":"2026-12-03",...}]
+
+curl "http://localhost:8080/api/transacoes?mes=2026-13" -H "Authorization: Bearer $TOKEN"
+# 400 → {..., "message":"Valor inválido para o parâmetro 'mes' (use o formato AAAA-MM, ex.: 2026-12).", ...}
+```
+
 ### Arquivar categoria e "Sem categoria"
 
 - **Arquivar** (`PATCH /api/categorias/{id}/arquivar`, 200) tira a categoria da listagem padrão e impede que ela seja
@@ -277,9 +305,17 @@ O que é coberto (`src/test/java/.../controller/`):
 - `CategoriaIntegracaoTest` e `TransacaoIntegracaoTest`: CRUD completo, 404 para ID inexistente, 400 de validação,
   409 ao excluir categoria com transações (e a transação continua existindo) e 404 ao criar transação com categoria inexistente.
   A listagem de transações busca a categoria e a conta na mesma consulta: o número de consultas não cresce com a lista.
+- `FiltroTransacaoIntegracaoTest`: filtros da listagem. Sem filtro traz tudo; `mes` inclui o dia 1 e o último dia e
+  nada de fora (31/05 e 01/07 ficam fora de junho), fevereiro termina no dia 28 ou no 29 (ano bissexto); `de`/`ate`
+  incluem as duas pontas e funcionam sozinhos; categoria, conta e a combinação dos filtros; categoria arquivada e
+  "Sem categoria" filtráveis; ordem por data com desempate pelo `id`; `400` para valor fora do formato, `mes` com
+  `de`/`ate` e `de` depois de `ate`; `404` para categoria ou conta inexistente; e o número de consultas não cresce
+  com a lista também com filtro.
 - `IsolamentoIntegracaoTest`: o usuário B não vê os dados do usuário A na listagem e recebe 404 ao ler, alterar ou
   apagar a categoria, a conta ou a transação de A, ou ao usar a categoria ou a conta de A numa transação. Depois de cada tentativa, o teste
   confere com o token de A que os dados dele continuam iguais. O saldo de cada um conta só as próprias transações.
+  Nos filtros, B não vê as transações de A no mesmo mês e recebe o mesmo `404` de um ID inexistente ao filtrar
+  pela categoria ou pela conta de A.
 - `CategoriasPadraoIntegracaoTest`: o cadastro cria as 8 categorias padrão e a "Sem categoria", uma cópia para cada usuário, que podem ser
   usadas em transações; um cadastro recusado (409) não cria categorias; e, se a criação das categorias falhar
   (simulada com `@MockitoSpyBean`), o usuário também não é gravado (rollback).
