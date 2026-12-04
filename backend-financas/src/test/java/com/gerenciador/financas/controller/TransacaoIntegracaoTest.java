@@ -1,10 +1,15 @@
 package com.gerenciador.financas.controller;
 
 import com.gerenciador.financas.IntegracaoTestBase;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
@@ -19,6 +24,9 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
 
     private String auth;
     private Long categoriaId;
+
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
     @BeforeEach
     void prepararUsuarioECategoria() throws Exception {
@@ -142,5 +150,32 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(jsonPath("$.campos[*].campo", not(hasItem("categoriaId"))))
                 .andExpect(jsonPath("$.campos[*].campo", hasItem("contaId")))
                 .andExpect(jsonPath("$.campos[*].mensagem", hasItem("O valor da transação deve ser positivo")));
+    }
+
+    @Test
+    void listagemBuscaCategoriaEContaJuntoComAsTransacoes() throws Exception {
+        // Sem o @EntityGraph do findByUsuarioId, cada categoria e cada conta diferentes da lista
+        // custariam uma consulta a mais (N+1). Com ele, o número de consultas não cresce com a lista.
+        criarTransacao(auth, "Primeira", categoriaId);
+        long consultasComUma = consultasDaListagem(1);
+
+        for (int i = 1; i <= 4; i++) {
+            Long outraCategoria = criarCategoria(auth, "Categoria " + i);
+            Long outraConta = criarConta(auth, "Conta " + i, "0.00", HOJE);
+            lancar(auth, "DESPESA", "10.00", HOJE, outraCategoria, outraConta);
+        }
+        long consultasComCinco = consultasDaListagem(5);
+
+        assertThat(consultasComCinco).isEqualTo(consultasComUma);
+    }
+
+    // Quantas consultas SQL o GET /api/transacoes fez (inclui as do filtro JWT, que são sempre as mesmas).
+    private long consultasDaListagem(int transacoesEsperadas) throws Exception {
+        Statistics estatisticas = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        estatisticas.clear();
+        mockMvc.perform(get("/api/transacoes").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(transacoesEsperadas)));
+        return estatisticas.getPrepareStatementCount();
     }
 }

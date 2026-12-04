@@ -201,7 +201,38 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
     void buscarContaDeOutroUsuarioResponde404() throws Exception {
         mockMvc.perform(get("/api/contas/{id}", contaDaAna).header("Authorization", authBruno))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: " + contaDaAna));
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: " + contaDaAna))
+                .andExpect(jsonPath("$.saldoAtual").doesNotExist()); // o saldo da Ana não vaza
+    }
+
+    @Test
+    void saldoDeCadaUsuarioContaSoAsPropriasTransacoes() throws Exception {
+        Long carteiraDoBruno = carteira(authBruno);
+        lancar(authAna, "RECEITA", "300.00", HOJE, categoriaDaAna, contaDaAna);
+        lancar(authBruno, "RECEITA", "1000.00", HOJE, categoriaDoBruno, carteiraDoBruno);
+
+        mockMvc.perform(get("/api/contas/{id}", contaDaAna).header("Authorization", authAna))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saldoAtual").value(300.00));
+        mockMvc.perform(get("/api/contas/{id}", carteiraDoBruno).header("Authorization", authBruno))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saldoAtual").value(1000.00));
+    }
+
+    @Test
+    void transacaoRecusadaNaContaDeOutroUsuarioNaoMudaOSaldoDele() throws Exception {
+        lancar(authAna, "RECEITA", "300.00", HOJE, categoriaDaAna, contaDaAna);
+
+        mockMvc.perform(post("/api/transacoes")
+                        .header("Authorization", authBruno)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transacaoJson("Saque na conta da Ana", "300.00", HOJE.toString(), "DESPESA",
+                                categoriaDoBruno, contaDaAna)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/contas/{id}", contaDaAna).header("Authorization", authAna))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saldoAtual").value(300.00));
     }
 
     @Test

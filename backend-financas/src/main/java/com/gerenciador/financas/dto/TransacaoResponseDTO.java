@@ -22,7 +22,11 @@ public class TransacaoResponseDTO {
     private LocalDate data;
     private TipoTransacao tipo;
     private CategoriaResponseDTO categoria;
-    private ContaResponseDTO conta;
+    private ContaResumoDTO conta;
+
+    // true quando a data é anterior à dataSaldoInicial da conta: a transação foi aceita, mas não
+    // entra no saldo. Uma transação futura NÃO é marcada: ela entra no saldo sozinha quando o dia chegar.
+    private boolean foraDoSaldo;
 
     public static TransacaoResponseDTO fromEntity(Transacao transacao) {
         return TransacaoResponseDTO.builder()
@@ -32,7 +36,8 @@ public class TransacaoResponseDTO {
                 .data(transacao.getData())
                 .tipo(transacao.getTipo())
                 .categoria(transacao.getCategoria() != null ? CategoriaResponseDTO.fromEntity(transacao.getCategoria()) : null)
-                .conta(ContaResponseDTO.fromEntity(transacao.getConta()))
+                .conta(ContaResumoDTO.fromEntity(transacao.getConta()))
+                .foraDoSaldo(transacao.getData().isBefore(transacao.getConta().getDataSaldoInicial()))
                 .build();
     }
 }

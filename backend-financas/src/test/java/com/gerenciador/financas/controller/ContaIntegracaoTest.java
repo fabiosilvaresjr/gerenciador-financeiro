@@ -6,8 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
-import java.time.LocalDate;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
@@ -36,13 +34,16 @@ class ContaIntegracaoTest extends IntegracaoTestBase {
 
     @Test
     void cadastroCriaACarteiraComSaldoZeroAPartirDeHoje() throws Exception {
+        // "Hoje" é o do relógio dos testes (IntegracaoTestBase.HOJE), não o do computador.
         mockMvc.perform(get("/api/contas").header("Authorization", auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].nome").value("Carteira"))
                 .andExpect(jsonPath("$[0].tipo").value("CARTEIRA"))
                 .andExpect(jsonPath("$[0].saldoInicial").value(0))
-                .andExpect(jsonPath("$[0].dataSaldoInicial").value(LocalDate.now().toString()));
+                .andExpect(jsonPath("$[0].dataSaldoInicial").value(HOJE.toString()))
+                .andExpect(jsonPath("$[0].saldoAtual").value(0))
+                .andExpect(jsonPath("$[0].transacoesForaDoSaldo").value(0));
     }
 
     @Test
@@ -191,7 +192,11 @@ class ContaIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.conta.id").value(nubank))
                 .andExpect(jsonPath("$.conta.nome").value("Nubank"))
-                .andExpect(jsonPath("$.conta.tipo").value("CORRENTE"));
+                .andExpect(jsonPath("$.conta.tipo").value("CORRENTE"))
+                // Dentro da transação a conta vem resumida (id, nome, tipo), sem saldo.
+                .andExpect(jsonPath("$.conta.saldoInicial").doesNotExist())
+                .andExpect(jsonPath("$.conta.dataSaldoInicial").doesNotExist())
+                .andExpect(jsonPath("$.conta.saldoAtual").doesNotExist());
     }
 
     @Test

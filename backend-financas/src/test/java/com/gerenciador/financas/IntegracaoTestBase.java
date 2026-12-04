@@ -1,5 +1,6 @@
 package com.gerenciador.financas;
 
+import com.gerenciador.financas.config.RelogioConfig;
 import com.gerenciador.financas.service.CategoriaService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,11 +11,15 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -28,6 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * - O Flyway roda as migrations de verdade nesse banco, então o schema testado é o mesmo da aplicação.
  * - MockMvc faz as requisições HTTP passando pelo filtro de segurança (JWT) e pelos controllers.
  * - Antes de cada teste, as tabelas são esvaziadas, para um teste não depender do outro.
+ * - O relógio da aplicação é trocado por um parado em HOJE (meio-dia em Brasília), para "hoje" não
+ *   depender do dia em que os testes rodam. Fica aqui na base para todas as classes dividirem o mesmo
+ *   contexto do Spring (se só uma classe trocasse o relógio, ganharia um contexto próprio, mais lento).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -52,6 +60,26 @@ public abstract class IntegracaoTestBase {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("financas.app.jwtSecret", () -> "segredo-de-teste-com-pelo-menos-256-bits-0123456789");
         registry.add("spring.jpa.show-sql", () -> "false");
+        // Estatísticas do Hibernate: permitem contar quantas consultas uma requisição fez (teste de N+1).
+        registry.add("spring.jpa.properties.hibernate.generate_statistics", () -> "true");
+        // ...sem o resumo que o Hibernate escreveria no log a cada sessão.
+        registry.add("logging.level.org.hibernate.engine.internal.StatisticalLoggingSessionEventListener", () -> "WARN");
+    }
+
+    // ---------- Relógio ----------
+
+    /** O "hoje" dos testes. */
+    protected static final LocalDate HOJE = LocalDate.of(2026, 6, 15);
+
+    protected static final RelogioDeTeste RELOGIO =
+            new RelogioDeTeste(RelogioConfig.FUSO, HOJE.atTime(LocalTime.NOON).atZone(RelogioConfig.FUSO).toInstant());
+
+    // @TestBean troca o bean Clock da aplicação pelo que o método estático de mesmo nome devolve.
+    @TestBean
+    Clock relogio;
+
+    static Clock relogio() {
+        return RELOGIO;
     }
 
     // Quantas categorias todo usuário ganha no cadastro: as padrão + a "Sem categoria".
@@ -63,6 +91,12 @@ public abstract class IntegracaoTestBase {
     // protected: alguns testes conferem o banco direto, sem passar pela API.
     @Autowired
     protected JdbcTemplate jdbcTemplate;
+
+    @BeforeEach
+    void acertarRelogio() {
+        // Um teste pode ter mudado o relógio; cada teste começa de novo em HOJE, meio-dia.
+        RELOGIO.ajustar(HOJE.atTime(LocalTime.NOON).atZone(RelogioConfig.FUSO).toInstant());
+    }
 
     @BeforeEach
     void limparBanco() {
@@ -115,6 +149,30 @@ public abstract class IntegracaoTestBase {
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transacaoJson(descricao, "50.00", "2026-11-25", "DESPESA", categoriaId, carteira(auth))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return lerId(resultado);
+    }
+
+    protected Long criarConta(String auth, String nome, String saldoInicial, LocalDate dataSaldoInicial) throws Exception {
+        MvcResult resultado = mockMvc.perform(post("/api/contas")
+                        .header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"nome": "%s", "tipo": "CORRENTE", "saldoInicial": %s, "dataSaldoInicial": "%s"}
+                                """.formatted(nome, saldoInicial, dataSaldoInicial)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return lerId(resultado);
+    }
+
+    /** Cria uma transação com a data, o tipo e a conta pedidos e devolve o ID. */
+    protected Long lancar(String auth, String tipo, String valor, LocalDate data, Long categoriaId, Long contaId)
+            throws Exception {
+        MvcResult resultado = mockMvc.perform(post("/api/transacoes")
+                        .header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transacaoJson("Lançamento", valor, data.toString(), tipo, categoriaId, contaId)))
                 .andExpect(status().isCreated())
                 .andReturn();
         return lerId(resultado);
