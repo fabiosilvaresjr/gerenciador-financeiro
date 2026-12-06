@@ -10,9 +10,12 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +25,7 @@ import java.util.Map;
  *
  * Toda resposta de erro tem o mesmo corpo JSON do AuthEntryPointJwt:
  * { "timestamp", "status", "error", "message", "path" }
- * (o 400 de validação tem, além disso, a lista "campos").
+ * (o 400 de validação do corpo tem, além disso, a lista "campos").
  *
  * Observação: o 401 de token ausente/inválido acontece no filtro de segurança, antes de
  * chegar a um controller, por isso continua sendo respondido pelo AuthEntryPointJwt.
@@ -49,6 +52,16 @@ public class GlobalExceptionHandler {
         return resposta;
     }
 
+    // 400: um parâmetro da URL não pôde ser convertido para o tipo esperado (ex.: ?mes=2026-13,
+    // ?categoriaId=abc ou /api/transacoes/abc). Sem este handler, a resposta sairia no formato padrão
+    // do Spring, diferente do nosso. Só o nome do parâmetro e o formato esperado vão na mensagem.
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> parametroInvalido(MethodArgumentTypeMismatchException e,
+            HttpServletRequest request) {
+        String mensagem = "Valor inválido para o parâmetro '" + e.getName() + "'" + formatoEsperado(e.getRequiredType());
+        return resposta(HttpStatus.BAD_REQUEST, mensagem, request);
+    }
+
     // 401: username ou senha errados no login (o AuthenticationManager lança AuthenticationException)
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<Map<String, Object>> credenciaisInvalidas(AuthenticationException e, HttpServletRequest request) {
@@ -62,6 +75,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> erroDeStatus(ResponseStatusException e, HttpServletRequest request) {
         HttpStatus status = HttpStatus.valueOf(e.getStatusCode().value());
         return resposta(status, e.getReason(), request);
+    }
+
+    private String formatoEsperado(Class<?> tipo) {
+        if (tipo == YearMonth.class) {
+            return " (use o formato AAAA-MM, ex.: 2026-12).";
+        }
+        if (tipo == LocalDate.class) {
+            return " (use o formato AAAA-MM-DD, ex.: 2026-12-31).";
+        }
+        if (tipo == Long.class || tipo == long.class) {
+            return " (use um número inteiro).";
+        }
+        return ".";
     }
 
     private Map<String, String> campoInvalido(FieldError erro) {
