@@ -112,11 +112,33 @@ public class ContaService {
      * - Transação futura: ainda não aconteceu, então também fica fora; entra sozinha quando o dia chegar.
      */
     private ContaResponseDTO comSaldo(Conta conta) {
+        long foraDoSaldo = transacaoRepository.countByContaIdAndDataBefore(conta.getId(), conta.getDataSaldoInicial());
+        return ContaResponseDTO.fromEntity(conta, saldoAtual(conta), foraDoSaldo);
+    }
+
+    /**
+     * O saldo de hoje da conta: saldo inicial + (receitas − despesas com data entre a dataSaldoInicial
+     * e hoje). É a única regra de saldo do sistema: a conta (comSaldo) e o resumo do mês usam esta.
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal saldoAtual(Conta conta) {
         LocalDate hoje = LocalDate.now(relogio);
         BigDecimal movimento = transacaoRepository.somarMovimento(
                 conta.getId(), conta.getDataSaldoInicial(), hoje, TipoTransacao.RECEITA);
-        long foraDoSaldo = transacaoRepository.countByContaIdAndDataBefore(conta.getId(), conta.getDataSaldoInicial());
-        return ContaResponseDTO.fromEntity(conta, conta.getSaldoInicial().add(movimento), foraDoSaldo);
+        return conta.getSaldoInicial().add(movimento);
+    }
+
+    /**
+     * Saldo consolidado: a soma do saldo de hoje de todas as contas do usuário. Faz uma consulta por
+     * conta (o mesmo custo do GET /api/contas), o que é pouco: uma pessoa tem poucas contas.
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal saldoAtualConsolidado(Long usuarioId) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (Conta conta : contaRepository.findByUsuarioId(usuarioId)) {
+            total = total.add(saldoAtual(conta));
+        }
+        return total;
     }
 
     /**

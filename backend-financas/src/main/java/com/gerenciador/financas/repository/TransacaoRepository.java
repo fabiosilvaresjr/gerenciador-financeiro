@@ -53,6 +53,31 @@ public interface TransacaoRepository extends JpaRepository<Transacao, Long>, Jpa
             """)
     BigDecimal somarMovimento(Long contaId, LocalDate inicio, LocalDate fim, TipoTransacao receita);
 
+    /**
+     * Resumo do mês: soma as transações do usuário entre duas datas (as duas incluídas), agrupadas por
+     * categoria e tipo. Com 10 categorias voltam no máximo 20 linhas, tenha o mês quantas transações tiver.
+     * A Specification dos filtros (item 12) não serve aqui: ela monta o WHERE, mas não faz GROUP BY/SUM.
+     */
+    @Query("""
+            SELECT new com.gerenciador.financas.repository.SomaPorCategoria(c.id, c.nome, t.tipo, SUM(t.valor))
+            FROM Transacao t JOIN t.categoria c
+            WHERE t.usuario.id = :usuarioId
+              AND t.data BETWEEN :inicio AND :fim
+            GROUP BY c.id, c.nome, t.tipo
+            """)
+    List<SomaPorCategoria> somarPorCategoria(Long usuarioId, LocalDate inicio, LocalDate fim);
+
+    /** O mesmo agrupamento, só com as transações de uma conta (o resumo com ?contaId=). */
+    @Query("""
+            SELECT new com.gerenciador.financas.repository.SomaPorCategoria(c.id, c.nome, t.tipo, SUM(t.valor))
+            FROM Transacao t JOIN t.categoria c
+            WHERE t.usuario.id = :usuarioId
+              AND t.conta.id = :contaId
+              AND t.data BETWEEN :inicio AND :fim
+            GROUP BY c.id, c.nome, t.tipo
+            """)
+    List<SomaPorCategoria> somarPorCategoriaDaConta(Long usuarioId, Long contaId, LocalDate inicio, LocalDate fim);
+
     // Consulta derivada do nome: "quantas transações da conta têm data antes de ?" (data < ?, sem o igual).
     long countByContaIdAndDataBefore(Long contaId, LocalDate data);
 }
