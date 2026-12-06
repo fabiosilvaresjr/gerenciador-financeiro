@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -166,6 +167,39 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(content().string(not(containsString("Compras da Ana"))));
 
         mockMvc.perform(get("/api/transacoes?mes=2026-11&contaId=999999").header("Authorization", authBruno))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: 999999"));
+    }
+
+    // ---------- Resumo do mês ----------
+
+    @Test
+    void resumoMostraSoOsDadosDoProprioUsuario() throws Exception {
+        // As transações dos dois são do mesmo dia (25/11/2026). A Ana ainda tem uma conta com 1000,00.
+        criarTransacao(authBruno, "Compras do Bruno", categoriaDoBruno);
+        criarConta(authAna, "Poupança da Ana", "1000.00", HOJE);
+
+        mockMvc.perform(get("/api/resumo?mes=2026-11").header("Authorization", authBruno))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalDespesas").value(50.00))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].categoria.nome", contains("Mercado do Bruno")))
+                .andExpect(jsonPath("$.saldoAtual").value(0));
+
+        mockMvc.perform(get("/api/resumo?mes=2026-11").header("Authorization", authAna))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalDespesas").value(50.00))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].categoria.nome", contains("Mercado da Ana")))
+                .andExpect(jsonPath("$.saldoAtual").value(1000.00));
+    }
+
+    @Test
+    void resumoDaContaDeOutroUsuarioResponde404IgualAUmIdInexistente() throws Exception {
+        mockMvc.perform(get("/api/resumo?contaId=" + contaDaAna).header("Authorization", authBruno))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: " + contaDaAna))
+                .andExpect(jsonPath("$.totalDespesas").doesNotExist());
+
+        mockMvc.perform(get("/api/resumo?contaId=999999").header("Authorization", authBruno))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: 999999"));
     }

@@ -179,6 +179,7 @@ porque a API não consulta o banco para validar o JWT.
 | `GET`, `PUT`, `DELETE` | `/api/contas/{id}` | token |
 | `GET`, `POST` | `/api/transacoes` | token (`GET` aceita os filtros `mes`, `de`, `ate`, `categoriaId` e `contaId`) |
 | `GET`, `PUT`, `DELETE` | `/api/transacoes/{id}` | token |
+| `GET` | `/api/resumo` | token (`?mes=AAAA-MM`, padrão: o mês atual; `?contaId=` para uma conta só) |
 
 Categorias, contas e transações pertencem ao usuário do token: cada um só lista, lê, altera e apaga os próprios
 dados. O ID de outro usuário responde `404`, igual a um ID que não existe. A categoria e a conta de uma transação
@@ -258,6 +259,39 @@ curl "http://localhost:8080/api/transacoes?mes=2026-13" -H "Authorization: Beare
 # 400 → {..., "message":"Valor inválido para o parâmetro 'mes' (use o formato AAAA-MM, ex.: 2026-12).", ...}
 ```
 
+### Resumo do mês
+
+`GET /api/resumo?mes=2026-06` devolve os números do mês para o dashboard:
+
+```bash
+curl "http://localhost:8080/api/resumo?mes=2026-06" -H "Authorization: Bearer $TOKEN"
+# 200 → {"mes":"2026-06","contaId":null,
+#        "totalReceitas":5000.00,"totalDespesas":1830.50,"resultado":3169.50,
+#        "despesasPorCategoria":[{"categoria":{"id":3,"nome":"Moradia"},"total":1200.00},
+#                                {"categoria":{"id":1,"nome":"Alimentação"},"total":630.50}],
+#        "saldoAtual":12450.00}
+```
+
+- **`mes`** é opcional: sem ele, vale o mês atual (fuso de Brasília). A resposta diz qual mês foi usado.
+- **`contaId`** (opcional) faz a resposta **inteira** ser de uma conta só: totais, categorias e saldo.
+  Conta de outro usuário ou inexistente → `404`.
+- **Totais:** somam **todas** as transações com data no mês, ou seja, exatamente as que `GET /api/transacoes?mes=`
+  lista. Isso inclui as **futuras** do mês (o aluguel lançado para o dia 20 já conta no mês) e as **fora do saldo**
+  (anteriores à data do saldo inicial da conta: a despesa aconteceu naquele mês, só não mexe no saldo).
+- **`resultado`** = receitas − despesas; fica negativo quando o mês fecha no vermelho.
+- **`despesasPorCategoria`:** só as categorias com despesa no mês (inclusive arquivada e "Sem categoria"), da
+  maior para a menor; no empate, pelo nome em ordem alfabética do português ("Água" antes de "Alimentação").
+  Receitas não entram nessa lista.
+- **`saldoAtual` é o saldo de HOJE, não o do fim do mês escolhido.** Olhando março, o saldo mostrado continua
+  sendo o de agora: é a soma do `saldoAtual` de todas as contas (o mesmo de `GET /api/contas`), ou só o da
+  conta do `contaId`. As transações futuras contam nos totais do mês, mas não nesse saldo.
+- Valores em dinheiro sempre com 2 casas (`0.00`, não `0`).
+
+> **Limitação conhecida (transferências):** ainda não existe o tipo "transferência". Mover dinheiro de uma conta
+> para outra precisa ser lançado como uma despesa numa conta e uma receita na outra, e as duas entram nos totais:
+> o mês parece ter mais receitas e mais despesas do que teve de verdade (o `resultado` não muda, porque uma
+> anula a outra). No resumo com `contaId`, cada conta mostra o seu lado da transferência.
+
 ### Arquivar categoria e "Sem categoria"
 
 - **Arquivar** (`PATCH /api/categorias/{id}/arquivar`, 200) tira a categoria da listagem padrão e impede que ela seja
@@ -311,11 +345,19 @@ O que é coberto (`src/test/java/.../controller/`):
   "Sem categoria" filtráveis; ordem por data com desempate pelo `id`; `400` para valor fora do formato, `mes` com
   `de`/`ate` e `de` depois de `ate`; `404` para categoria ou conta inexistente; e o número de consultas não cresce
   com a lista também com filtro.
+- `ResumoMensalIntegracaoTest`: resumo do mês. Mês vazio com `0.00` (2 casas no JSON), receitas, despesas e
+  resultado (inclusive negativo), limites do mês (com e sem `contaId`), centavos exatos, futuras e fora do saldo
+  nos totais mas não no saldo, totais iguais à soma da lista de transações do mês, despesas por categoria (agrupadas,
+  da maior para a menor, receita fora da lista, empate pelo nome em português com "Água" e "Alimentação", arquivada
+  e "Sem categoria"), `saldoAtual` igual à soma das contas, `contaId` restringindo a resposta inteira, mês padrão
+  pelo relógio (e o fuso: 01h UTC de 01/07 ainda é junho), `400` de mês inválido, `404` de conta inexistente e o
+  número de consultas que não cresce com transações e categorias (só com as contas, por causa do saldo).
 - `IsolamentoIntegracaoTest`: o usuário B não vê os dados do usuário A na listagem e recebe 404 ao ler, alterar ou
   apagar a categoria, a conta ou a transação de A, ou ao usar a categoria ou a conta de A numa transação. Depois de cada tentativa, o teste
   confere com o token de A que os dados dele continuam iguais. O saldo de cada um conta só as próprias transações.
   Nos filtros, B não vê as transações de A no mesmo mês e recebe o mesmo `404` de um ID inexistente ao filtrar
-  pela categoria ou pela conta de A.
+  pela categoria ou pela conta de A. No resumo do mês, B não vê os totais, as categorias nem o saldo de A, e o
+  `contaId` de A responde o mesmo `404` de uma conta inexistente.
 - `CategoriasPadraoIntegracaoTest`: o cadastro cria as 8 categorias padrão e a "Sem categoria", uma cópia para cada usuário, que podem ser
   usadas em transações; um cadastro recusado (409) não cria categorias; e, se a criação das categorias falhar
   (simulada com `@MockitoSpyBean`), o usuário também não é gravado (rollback).
