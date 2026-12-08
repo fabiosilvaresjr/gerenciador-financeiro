@@ -85,7 +85,7 @@ class AuthIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty())
                 .andExpect(jsonPath("$.tipo").value("Bearer"))
-                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist()) // vai no cookie (item 20)
                 .andExpect(jsonPath("$.username").value("maria"));
     }
 
