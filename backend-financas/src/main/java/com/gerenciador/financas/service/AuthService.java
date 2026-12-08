@@ -3,7 +3,6 @@ package com.gerenciador.financas.service;
 import com.gerenciador.financas.config.JwtUtils;
 import com.gerenciador.financas.dto.auth.JwtResponseDTO;
 import com.gerenciador.financas.dto.auth.LoginRequestDTO;
-import com.gerenciador.financas.dto.auth.RefreshTokenRequestDTO;
 import com.gerenciador.financas.dto.auth.RegisterRequestDTO;
 import com.gerenciador.financas.dto.auth.UsuarioResponseDTO;
 import com.gerenciador.financas.model.ERole;
@@ -65,7 +64,14 @@ public class AuthService {
         return UsuarioResponseDTO.fromEntity(salvo);
     }
 
-    public JwtResponseDTO login(LoginRequestDTO dto) {
+    /**
+     * O que o login e o refresh devolvem ao controller: o corpo da resposta (com o access token) e o
+     * refresh token, que o controller põe no cookie (ele não vai no corpo).
+     */
+    public record Autenticacao(JwtResponseDTO corpo, String refreshToken) {
+    }
+
+    public Autenticacao login(LoginRequestDTO dto) {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(dto.getUsername(), dto.getPassword()));
 
@@ -73,21 +79,21 @@ public class AuthService {
         String token = jwtUtils.generateJwtToken(userDetails.getUsername());
         // Cada login abre uma sessão nova (família nova de refresh tokens).
         String refreshToken = refreshTokenService.criarSessao(userDetails.getId());
-        return JwtResponseDTO.of(token, refreshToken, userDetails);
+        return new Autenticacao(JwtResponseDTO.of(token, userDetails), refreshToken);
     }
 
     /** Troca um refresh token por um access token novo e um refresh token novo (rotação). */
-    public JwtResponseDTO refresh(RefreshTokenRequestDTO dto) {
-        RefreshTokenService.TokenRotacionado rotacionado = refreshTokenService.rotacionar(dto.getRefreshToken());
+    public Autenticacao refresh(String refreshToken) {
+        RefreshTokenService.TokenRotacionado rotacionado = refreshTokenService.rotacionar(refreshToken);
         String token = jwtUtils.generateJwtToken(rotacionado.usuario().getUsername());
-        return JwtResponseDTO.of(token, rotacionado.refreshToken(), rotacionado.usuario());
+        return new Autenticacao(JwtResponseDTO.of(token, rotacionado.usuario()), rotacionado.refreshToken());
     }
 
     /**
      * Encerra a sessão do refresh token. O access token já emitido continua valendo até vencer
      * (no máximo 15 min), porque o filtro JWT não consulta o banco.
      */
-    public void logout(RefreshTokenRequestDTO dto) {
-        refreshTokenService.revogarSessao(dto.getRefreshToken());
+    public void logout(String refreshToken) {
+        refreshTokenService.revogarSessao(refreshToken);
     }
 }

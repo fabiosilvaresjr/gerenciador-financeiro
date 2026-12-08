@@ -25,6 +25,19 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Query("UPDATE RefreshToken r SET r.usadoEm = :agora WHERE r.id = :id AND r.usadoEm IS NULL")
     int marcarComoUsado(@Param("id") Long id, @Param("agora") Instant agora);
 
+    /**
+     * A hora do primeiro uso do token, lida direto do banco, se ele não foi revogado (vazio se foi).
+     * Uma consulta de um campo (e não da entidade) sempre vai ao banco: não reaproveita o objeto que a
+     * requisição já tinha carregado, que pode estar desatualizado.
+     *
+     * O "revogadoEm IS NULL" cobre uma corrida: a sessão foi revogada (logout ou reuso em outra
+     * requisição) depois que esta requisição carregou o token. Sem ele, a janela emitiria um token
+     * novo, não revogado, numa sessão já encerrada. No caso sequencial, o rotacionar já recusa antes
+     * o token revogado.
+     */
+    @Query("SELECT r.usadoEm FROM RefreshToken r WHERE r.id = :id AND r.revogadoEm IS NULL AND r.usadoEm IS NOT NULL")
+    Optional<Instant> buscarUsadoEmSeAtivo(@Param("id") Long id);
+
     /** Revoga todos os tokens ainda não revogados de uma família (encerra a sessão). */
     @Modifying
     @Query("UPDATE RefreshToken r SET r.revogadoEm = :agora WHERE r.familia = :familia AND r.revogadoEm IS NULL")

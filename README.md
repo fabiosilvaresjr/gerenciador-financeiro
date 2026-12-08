@@ -42,6 +42,11 @@ DB_PASSWORD=<senha do banco>
 - `DB_USER`/`DB_PASSWORD` definem o usuário do PostgreSQL **na primeira vez** que o volume do banco é criado. Depois disso,
   trocar o valor no `.env` não muda a senha no banco (veja "Trocar a senha do banco" abaixo).
 - Variáveis de ambiente do shell ou da Run Configuration da IDE têm prioridade sobre o `.env`.
+- `COOKIE_SEGURO` (opcional, padrão `true`): atributo `Secure` do cookie do refresh token (ver
+  [Renovar o token e sair](#renovar-o-token-e-sair)). Com `true`, o navegador só manda o cookie por HTTPS ou para
+  `http://localhost`. Para usar a API pelo IP da rede de casa **sem HTTPS** (ex.: `http://192.168.0.10`), coloque
+  `COOKIE_SEGURO=false`; senão a sessão não se renova. Sem HTTPS, senha e tokens passam em texto puro pela rede:
+  é provisório, até o HTTPS da instalação em casa.
 
 ## 2. Subir o banco
 
@@ -116,13 +121,14 @@ Lazer, Salário e Outros, além da "Sem categoria" (ver [Arquivar categoria e "S
 e a conta "Carteira" (ver [Contas](#contas)).
 Elas são criadas na mesma transação do usuário: se uma parte falhar, nada é gravado.
 
-Fazer login e pegar o token (público):
+Fazer login e pegar o token (público). O `-c cookies.txt` guarda o cookie do refresh token, como o navegador faria:
 
 ```bash
-curl -X POST http://localhost:8080/api/auth/login \
+curl -X POST http://localhost:8080/api/auth/login -c cookies.txt \
   -H 'Content-Type: application/json' \
   -d '{"username":"teste","password":"senha123"}'
-# 200 → {"token":"eyJ...","tipo":"Bearer","refreshToken":"q3W...","id":1,"username":"teste",...}
+# 200 → {"token":"eyJ...","tipo":"Bearer","id":1,"username":"teste",...}
+#       Set-Cookie: refresh_token=q3W...; Path=/api/auth; Max-Age=604800; ...; Secure; HttpOnly; SameSite=Strict
 ```
 
 Chamar um endpoint protegido com o token:
@@ -137,32 +143,54 @@ Senha errada no login também retorna `401`.
 
 ### Renovar o token e sair
 
-O `token` (access token) vale **15 min** (`financas.app.jwtExpirationMs`). Para pegar um novo sem logar de novo,
-troque o `refreshToken`, que vale **7 dias** (`financas.app.refreshExpirationMs`):
+O `token` (access token) vale **15 min** (`financas.app.jwtExpirationMs`) e vai no corpo do login. O **refresh token**
+vale **7 dias** (`financas.app.refreshExpirationMs`) e **não** vai no corpo: vai num cookie `refresh_token` que o
+navegador guarda e manda sozinho.
+
+| Atributo do cookie | Para quê |
+|---|---|
+| `HttpOnly` | o JavaScript da página não lê o cookie: um script malicioso (XSS) não rouba o refresh token |
+| `SameSite=Strict` | o navegador não manda o cookie em requisições vindas de outro site (CSRF) |
+| `Path=/api/auth` | o cookie só vai para `/api/auth/...`, não em toda chamada da API |
+| `Max-Age=604800` | 7 dias; cada refresh manda um cookie novo |
+| `Secure` | só por HTTPS (ou `localhost`); desligável com `COOKIE_SEGURO=false` (ver [o `.env`](#1-configurar-o-env)) |
+
+Para pegar um access token novo sem logar de novo (é o que o front faz ao recarregar a página, já que ele guarda o
+access token só em memória):
 
 ```bash
-curl -X POST http://localhost:8080/api/auth/refresh \
-  -H 'Content-Type: application/json' \
-  -d '{"refreshToken":"q3W..."}'
-# 200 → mesmo formato do login, com um token novo e um refreshToken novo
+curl -X POST http://localhost:8080/api/auth/refresh -b cookies.txt -c cookies.txt -H 'X-Financas: 1'
+# 200 → mesmo corpo do login, com um token novo, e um Set-Cookie com um refresh token novo
 ```
 
+- **Sem corpo:** o refresh token vem do cookie. Sem cookie: `401`.
+- **Cabeçalho `X-Financas` obrigatório** em `/refresh` e `/logout` (qualquer valor; sem ele, `403`). Uma página de
+  outro lugar não consegue acrescentar esse cabeçalho a uma requisição para cá, então ele reforça o `SameSite`
+  (que não diferencia portas: outra aplicação no mesmo IP contaria como o "mesmo site"). O `/login` não exige.
 - Cada refresh token vale **uma vez**: o refresh devolve um novo, e o antigo deixa de funcionar (rotação).
-- Se um refresh token já usado for enviado de novo, a API entende que ele pode ter sido copiado e **encerra a sessão**:
-  todos os refresh tokens daquele login param de funcionar. As sessões de outros logins (outro aparelho) continuam.
-- Token desconhecido, vencido, já usado ou encerrado: sempre `401` com a mesma mensagem.
+- **Janela de tolerância de 10 s** (`financas.app.refreshToleranciaReusoMs`): duas abas que recarregam juntas mandam o
+  mesmo cookie. Se um refresh token já usado voltar **até 10 s** depois do primeiro uso, a API devolve outro token
+  novo da mesma sessão, em vez de derrubá-la. Isso vale também para duas requisições exatamente simultâneas.
+- **Depois da janela**, um refresh token já usado é tratado como cópia e **encerra a sessão**: todos os refresh tokens
+  daquele login param de funcionar. As sessões de outros logins (outro aparelho) continuam.
+- Token desconhecido, vencido, já usado (fora da janela) ou encerrado: sempre `401` com a mesma mensagem.
 - O banco guarda só o hash SHA-256 do refresh token, nunca o valor.
 
-Para sair, envie o refresh token ao logout (`204`, mesmo se o token não existir):
+Para sair (`204` sempre, mesmo sem cookie ou com um token que não existe):
 
 ```bash
-curl -X POST http://localhost:8080/api/auth/logout \
-  -H 'Content-Type: application/json' \
-  -d '{"refreshToken":"q3W..."}'
+curl -X POST http://localhost:8080/api/auth/logout -b cookies.txt -c cookies.txt -H 'X-Financas: 1'
+# 204, com Set-Cookie: refresh_token=; Max-Age=0; ...  (o navegador apaga o cookie)
 ```
 
-O logout encerra a sessão do refresh token. O access token já emitido continua valendo até vencer (no máximo 15 min),
-porque a API não consulta o banco para validar o JWT.
+O logout encerra a sessão do refresh token e apaga o cookie. O access token já emitido continua valendo até vencer
+(no máximo 15 min), porque a API não consulta o banco para validar o JWT.
+
+> **Proxy sem reescrever o caminho:** o cookie só é enviado para `/api/auth`. Por isso o front tem que chamar a API na
+> mesma origem, por um proxy que repassa `/api/...` para o back-end **com o mesmo caminho**: no Angular, sem
+> `pathRewrite` no `proxy.conf.json`; no nginx, `proxy_pass http://api:8080;` sem barra nem caminho no final (com
+> `http://api:8080/`, o nginx troca o prefixo). Se o back-end recebesse `/auth/refresh`, o navegador não teria mandado
+> o cookie para o caminho que o front chamou.
 
 ## Endpoints existentes
 
@@ -170,8 +198,8 @@ porque a API não consulta o banco para validar o JWT.
 |---|---|---|
 | `POST` | `/api/auth/register` | público |
 | `POST` | `/api/auth/login` | público |
-| `POST` | `/api/auth/refresh` | público (recebe o refresh token) |
-| `POST` | `/api/auth/logout` | público (recebe o refresh token) |
+| `POST` | `/api/auth/refresh` | público (cookie `refresh_token` + cabeçalho `X-Financas`) |
+| `POST` | `/api/auth/logout` | público (cookie `refresh_token` + cabeçalho `X-Financas`) |
 | `GET`, `POST` | `/api/categorias` | token (`?incluirArquivadas=true` lista também as arquivadas) |
 | `GET`, `PUT`, `DELETE` | `/api/categorias/{id}` | token |
 | `PATCH` | `/api/categorias/{id}/arquivar` e `/desarquivar` | token |
@@ -199,7 +227,8 @@ Todo erro responde no mesmo formato JSON, para o front tratar tudo de um jeito s
 | `400` | campo inválido no corpo (`@Valid`), valor que não cabe no tipo do campo (enum, data, número) | `Dados inválidos`, com a lista `campos` |
 | `400` | JSON malformado ou corpo ausente | `Corpo da requisição ausente ou com JSON inválido.` |
 | `400` | parâmetro da URL com formato errado (`?mes=2026-13`) ou obrigatório ausente | cita o parâmetro e o formato esperado |
-| `401` | sem token, token inválido/expirado, login errado | — |
+| `401` | sem token, token inválido/expirado, login errado; refresh sem cookie ou com refresh token inválido | — |
+| `403` | `/api/auth/refresh` ou `/logout` sem o cabeçalho `X-Financas` | `Cabeçalho X-Financas obrigatório nesta rota.` |
 | `404` | ID inexistente ou de outro usuário; rota inexistente | — |
 | `405` / `415` | método HTTP errado para o caminho / `Content-Type` que não é JSON | — |
 | `406` | o cliente não aceita JSON (ex.: `Accept: application/xml`) | sem corpo: nem o JSON de erro pode ser enviado |
@@ -210,9 +239,10 @@ Mensagens de bibliotecas (Jackson, banco, Spring) nunca vão para o corpo, porqu
 internas. Valores em dinheiro (`valor`, `saldoInicial`) aceitam no máximo 13 dígitos inteiros e 2 decimais, como a
 coluna do banco: `1.239` responde `400` (antes, era gravado arredondado).
 
-> **Limite conhecido:** nenhuma rota devolve `403` hoje (só existem rotas públicas e rotas para usuário logado, sem
-> papéis). Quando houver rotas por papel (ex.: ADMIN), o `SecurityConfig` vai precisar de um `AccessDeniedHandler` com
-> este mesmo formato. Um erro dentro de um filtro (antes do controller) também sai no formato padrão do Spring Boot.
+> **Limite conhecido:** o único `403` hoje é o do cabeçalho `X-Financas`, que sai do controller e passa pelo tratamento
+> de erros (nosso formato). O Spring Security não devolve `403` (só existem rotas públicas e rotas para usuário logado,
+> sem papéis). Quando houver rotas por papel (ex.: ADMIN), o `SecurityConfig` vai precisar de um `AccessDeniedHandler`
+> com este mesmo formato. Um erro dentro de um filtro (antes do controller) também sai no formato padrão do Spring Boot.
 
 ### Contas
 
@@ -360,9 +390,13 @@ O que é coberto (`src/test/java/.../controller/`):
 
 - `AuthIntegracaoTest`: cadastro (201, 409 username/email repetido, 400 com a lista `campos`), login (200 com token,
   401 senha errada ou usuário inexistente) e acesso a rota protegida sem token, com token inválido e com token válido.
-- `RefreshTokenIntegracaoTest`: login com refresh token, só o hash no banco, validade de 15 min e de 7 dias, rotação,
-  reuso que encerra a sessão (sem afetar outra), refresh vencido ou desconhecido, logout (e sua idempotência), o refresh
-  da Ana gerando um token da Ana, e dois refreshes simultâneos com o mesmo token (só um funciona).
+- `RefreshTokenIntegracaoTest`: refresh token no cookie (atributos `HttpOnly`, `Secure`, `SameSite=Strict`,
+  `Path=/api/auth`, `Max-Age`; fora do JSON), só o hash no banco, validade de 15 min e de 7 dias, rotação, refresh sem
+  cookie, vencido ou desconhecido (401), `403` sem o cabeçalho `X-Financas` (sem gastar o token), janela de tolerância
+  (reuso em 5 s e em exatamente 10 s aceitos, reuso depois de 10 s encerra a sessão sem afetar outra, sessão encerrada
+  não volta), logout (apaga o cookie; idempotente), o refresh da Ana gerando um token da Ana, e dois refreshes
+  simultâneos com o mesmo token (os dois funcionam; o reuso depois da janela derruba a sessão inteira).
+  O `config/RefreshTokenCookieTest` (unidade, sem Spring) confere o cookie sem `Secure` quando `COOKIE_SEGURO=false`.
 - `FiltroJwtIntegracaoTest`: token expirado, token assinado com outra chave, token válido de um usuário que não existe
   mais e header `Authorization` sem o prefixo `Bearer` (token puro ou `Basic`): todos respondem 401 com o corpo JSON padrão.
 - `CategoriaIntegracaoTest` e `TransacaoIntegracaoTest`: CRUD completo, 404 para ID inexistente, 400 de validação,

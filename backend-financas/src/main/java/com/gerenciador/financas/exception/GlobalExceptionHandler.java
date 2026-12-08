@@ -42,8 +42,10 @@ import java.util.stream.Collectors;
  * Limites conhecidos (não passam por aqui, porque acontecem antes de chegar a um controller):
  * - o 401 de token ausente/inválido é respondido pelo AuthEntryPointJwt (também no nosso formato);
  * - um erro dentro de um filtro cai na página de erro padrão do Spring Boot (outro formato);
- * - 403: nenhuma rota devolve hoje (só existem regras "público" e "logado", sem papéis). Quando
- *   houver rotas por papel (ex.: ADMIN) ou @PreAuthorize, configurar um AccessDeniedHandler no
+ * - 403: o único hoje é o do cabeçalho X-Financas ausente em /api/auth/refresh e /logout, lançado
+ *   pelo AuthController como ResponseStatusException (passa por aqui, no nosso formato). O Spring
+ *   Security não devolve 403 (só existem regras "público" e "logado", sem papéis). Quando houver
+ *   rotas por papel (ex.: ADMIN) ou @PreAuthorize, configurar um AccessDeniedHandler no
  *   SecurityConfig com este mesmo corpo.
  */
 @RestControllerAdvice
