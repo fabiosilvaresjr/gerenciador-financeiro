@@ -185,6 +185,35 @@ Categorias, contas e transações pertencem ao usuário do token: cada um só li
 dados. O ID de outro usuário responde `404`, igual a um ID que não existe. A categoria e a conta de uma transação
 também têm que ser do mesmo usuário (senão, `404`).
 
+### Respostas de erro
+
+Todo erro responde no mesmo formato JSON, para o front tratar tudo de um jeito só:
+
+```json
+{"timestamp":"2026-12-08T13:00:00Z","status":400,"error":"Bad Request","message":"Dados inválidos","path":"/api/transacoes",
+ "campos":[{"campo":"tipo","mensagem":"Valor inválido. Aceitos: RECEITA, DESPESA."}]}
+```
+
+| Status | Quando | `message` |
+|---|---|---|
+| `400` | campo inválido no corpo (`@Valid`), valor que não cabe no tipo do campo (enum, data, número) | `Dados inválidos`, com a lista `campos` |
+| `400` | JSON malformado ou corpo ausente | `Corpo da requisição ausente ou com JSON inválido.` |
+| `400` | parâmetro da URL com formato errado (`?mes=2026-13`) ou obrigatório ausente | cita o parâmetro e o formato esperado |
+| `401` | sem token, token inválido/expirado, login errado | — |
+| `404` | ID inexistente ou de outro usuário; rota inexistente | — |
+| `405` / `415` | método HTTP errado para o caminho / `Content-Type` que não é JSON | — |
+| `406` | o cliente não aceita JSON (ex.: `Accept: application/xml`) | sem corpo: nem o JSON de erro pode ser enviado |
+| `409` | regra de negócio (ex.: excluir categoria com transações) ou restrição do banco numa corrida entre duas requisições | a restrição do banco **não** é citada |
+| `500` | erro inesperado | `Erro interno. Tente novamente mais tarde.` (o detalhe fica só no log) |
+
+Mensagens de bibliotecas (Jackson, banco, Spring) nunca vão para o corpo, porque citam classes, tabelas e restrições
+internas. Valores em dinheiro (`valor`, `saldoInicial`) aceitam no máximo 13 dígitos inteiros e 2 decimais, como a
+coluna do banco: `1.239` responde `400` (antes, era gravado arredondado).
+
+> **Limite conhecido:** nenhuma rota devolve `403` hoje (só existem rotas públicas e rotas para usuário logado, sem
+> papéis). Quando houver rotas por papel (ex.: ADMIN), o `SecurityConfig` vai precisar de um `AccessDeniedHandler` com
+> este mesmo formato. Um erro dentro de um filtro (antes do controller) também sai no formato padrão do Spring Boot.
+
 ### Contas
 
 Toda transação acontece numa conta (`contaId` é obrigatório). Uma conta tem `nome`, `tipo` (`CORRENTE`, `CARTEIRA`,
@@ -339,6 +368,8 @@ O que é coberto (`src/test/java/.../controller/`):
 - `CategoriaIntegracaoTest` e `TransacaoIntegracaoTest`: CRUD completo, 404 para ID inexistente, 400 de validação,
   409 ao excluir categoria com transações (e a transação continua existindo) e 404 ao criar transação com categoria inexistente.
   A listagem de transações busca a categoria e a conta na mesma consulta: o número de consultas não cresce com a lista.
+  O `valor` da transação fora do limite (`1.239` ou 15 dígitos) responde `400` no POST e no PUT sem gravar nada, e o
+  maior valor que cabe (`9999999999999.99`) é aceito.
 - `FiltroTransacaoIntegracaoTest`: filtros da listagem. Sem filtro traz tudo; `mes` inclui o dia 1 e o último dia e
   nada de fora (31/05 e 01/07 ficam fora de junho), fevereiro termina no dia 28 ou no 29 (ano bissexto); `de`/`ate`
   incluem as duas pontas e funcionam sozinhos; categoria, conta e a combinação dos filtros; categoria arquivada e
@@ -358,6 +389,12 @@ O que é coberto (`src/test/java/.../controller/`):
   Nos filtros, B não vê as transações de A no mesmo mês e recebe o mesmo `404` de um ID inexistente ao filtrar
   pela categoria ou pela conta de A. No resumo do mês, B não vê os totais, as categorias nem o saldo de A, e o
   `contaId` de A responde o mesmo `404` de uma conta inexistente.
+- `ErrosPadronizadosIntegracaoTest`: o formato JSON de todo erro. JSON malformado e corpo ausente (`400`), enum, data,
+  texto num campo numérico, objeto num campo de texto e ID maior que o limite (`400` com o campo em `campos`, sem citar classes nem o Jackson),
+  rota inexistente (`404`), método errado (`405`), `Content-Type` texto (`415`), `Accept` XML (`406` sem corpo), parâmetro obrigatório ausente (`400`
+  em português, numa rota que só existe nos testes), `409` de restrição do banco sem o nome da restrição e `500`
+  genérico sem a mensagem da exceção (com o stack trace no log). O `409` e o `500` são provocados por um espião
+  (`@MockitoSpyBean`) no `CategoriaService`, o mesmo do `CategoriasPadraoIntegracaoTest`, para reaproveitar o contexto.
 - `CategoriasPadraoIntegracaoTest`: o cadastro cria as 8 categorias padrão e a "Sem categoria", uma cópia para cada usuário, que podem ser
   usadas em transações; um cadastro recusado (409) não cria categorias; e, se a criação das categorias falhar
   (simulada com `@MockitoSpyBean`), o usuário também não é gravado (rollback).
