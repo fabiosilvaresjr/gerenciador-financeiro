@@ -152,6 +152,53 @@ class TransacaoIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(jsonPath("$.campos[*].mensagem", hasItem("O valor da transação deve ser positivo")));
     }
 
+    // ---------- Limite do valor (NUMERIC(15, 2): 13 dígitos inteiros e 2 decimais) ----------
+
+    // 1.239: antes do @Digits, era gravado como 1.24 e a resposta mostrava 1.239.
+    // 100000000000000 (15 dígitos): antes, estourava a coluna e respondia 500.
+    private static final String[] VALORES_FORA_DO_LIMITE = {"1.239", "100000000000000"};
+
+    @Test
+    void valorForaDoLimiteNoPostResponde400ENaoGrava() throws Exception {
+        for (String valor : VALORES_FORA_DO_LIMITE) {
+            mockMvc.perform(post("/api/transacoes")
+                            .header("Authorization", auth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(transacaoJson("Fora do limite", valor, "2026-11-25", "DESPESA", categoriaId, carteira(auth))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.campos[*].campo", hasItem("valor")))
+                    .andExpect(jsonPath("$.campos[*].mensagem",
+                            hasItem("O valor deve ter no máximo 13 dígitos inteiros e 2 decimais")));
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM transacao", Integer.class)).isZero();
+    }
+
+    @Test
+    void valorForaDoLimiteNoPutResponde400ENaoAltera() throws Exception {
+        Long id = criarTransacao(auth, "Compras", categoriaId); // valor 50.00
+
+        for (String valor : VALORES_FORA_DO_LIMITE) {
+            mockMvc.perform(put("/api/transacoes/{id}", id)
+                            .header("Authorization", auth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(transacaoJson("Compras", valor, "2026-11-25", "DESPESA", categoriaId, carteira(auth))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.campos[*].campo", hasItem("valor")));
+        }
+        mockMvc.perform(get("/api/transacoes/{id}", id).header("Authorization", auth))
+                .andExpect(jsonPath("$.valor").value(50.00));
+    }
+
+    @Test
+    void maiorValorQueCabeNaColunaEAceito() throws Exception {
+        mockMvc.perform(post("/api/transacoes")
+                        .header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transacaoJson("No limite", "9999999999999.99", "2026-11-25", "RECEITA", categoriaId, carteira(auth))))
+                .andExpect(status().isCreated());
+        assertThat(jdbcTemplate.queryForObject("SELECT valor::text FROM transacao", String.class)).isEqualTo("9999999999999.99");
+    }
+
     @Test
     void listagemBuscaCategoriaEContaJuntoComAsTransacoes() throws Exception {
         // Sem o @EntityGraph do findAll(Specification, Sort), cada categoria e cada conta diferentes da lista

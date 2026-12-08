@@ -1,6 +1,7 @@
 package com.gerenciador.financas.dto;
 
 import com.gerenciador.financas.model.TipoTransacao;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -23,8 +24,12 @@ public class TransacaoRequestDTO {
     @Size(max = 255, message = "A descrição deve ter no máximo 255 caracteres")
     private String descricao;
 
+    // @Digits segue a coluna NUMERIC(15, 2): até 13 dígitos inteiros e 2 decimais. Sem ele, 1.239 era
+    // gravado como 1.24 (e a resposta mostrava 1.239), e um valor gigante estourava a coluna (erro 500).
+    // Vale para o POST e o PUT, que usam este mesmo DTO com @Valid.
     @NotNull(message = "O valor da transação é obrigatório")
     @Positive(message = "O valor da transação deve ser positivo")
+    @Digits(integer = 13, fraction = 2, message = "O valor deve ter no máximo 13 dígitos inteiros e 2 decimais")
     private BigDecimal valor;
 
     @NotNull(message = "A data da transação é obrigatória")

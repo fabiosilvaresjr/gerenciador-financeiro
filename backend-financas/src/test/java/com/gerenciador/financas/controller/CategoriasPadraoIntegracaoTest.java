@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
@@ -90,14 +89,19 @@ class CategoriasPadraoIntegracaoTest extends IntegracaoTestBase {
     }
 
     @Test
-    void seCriarAsCategoriasFalharOUsuarioTambemNaoEGravado() {
+    void seCriarAsCategoriasFalharOUsuarioTambemNaoEGravado() throws Exception {
         // Simula uma falha no meio do cadastro, depois de o usuário já ter sido inserido.
         doThrow(new IllegalStateException("Falha simulada ao criar as categorias padrão"))
                 .when(categoriaService).criarCategoriasPadrao(any());
 
-        // Sem handler para essa exceção, o MockMvc a repassa para o teste.
-        assertThatThrownBy(() -> registrar("maria", "maria@exemplo.com", "senha123"))
-                .hasRootCauseMessage("Falha simulada ao criar as categorias padrão");
+        // A exceção inesperada vira 500 genérico no GlobalExceptionHandler (item 18).
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username": "maria", "email": "maria@exemplo.com", "password": "senha123"}
+                                """))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("Erro interno. Tente novamente mais tarde."));
 
         // O rollback da transação do registrar desfez o INSERT do usuário (e dos papéis dele).
         Integer usuarios = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM usuarios", Integer.class);
