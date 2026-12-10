@@ -75,7 +75,7 @@ class ErrosPadronizadosIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(jsonPath("$.message").value("Dados inválidos"))
                 .andExpect(jsonPath("$.campos", hasSize(1)))
                 .andExpect(jsonPath("$.campos[0].campo").value("tipo"))
-                .andExpect(jsonPath("$.campos[0].mensagem").value("Valor inválido. Aceitos: RECEITA, DESPESA."))
+                .andExpect(jsonPath("$.campos[0].mensagem").value("Valor inválido. Aceitos: RECEITA, DESPESA, TRANSFERENCIA."))
                 .andExpect(content().string(not(containsString("com.gerenciador"))))
                 .andExpect(content().string(not(containsString("TipoTransacao"))))
                 .andExpect(content().string(not(containsString("jackson"))));

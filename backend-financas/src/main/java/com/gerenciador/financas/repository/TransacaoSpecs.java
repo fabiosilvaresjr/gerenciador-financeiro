@@ -38,7 +38,13 @@ public final class TransacaoSpecs {
         return (raiz, consulta, cb) -> cb.equal(raiz.get("categoria").get("id"), categoriaId);
     }
 
+    /**
+     * As transações em que a conta aparece: como a conta da receita/despesa, como a origem ou como o
+     * destino de uma transferência. Assim, a lista do banco mostra também o pagamento da fatura do cartão.
+     */
     public static Specification<Transacao> daConta(Long contaId) {
-        return (raiz, consulta, cb) -> cb.equal(raiz.get("conta").get("id"), contaId);
+        return (raiz, consulta, cb) -> cb.or(
+                cb.equal(raiz.get("conta").get("id"), contaId),
+                cb.equal(raiz.get("contaDestino").get("id"), contaId));
     }
 }

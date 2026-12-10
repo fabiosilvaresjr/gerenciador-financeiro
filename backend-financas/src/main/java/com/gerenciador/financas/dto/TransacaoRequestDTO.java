@@ -35,12 +35,17 @@ public class TransacaoRequestDTO {
     @NotNull(message = "A data da transação é obrigatória")
     private LocalDate data;
 
-    @NotNull(message = "O tipo da transação é obrigatório (RECEITA ou DESPESA)")
+    @NotNull(message = "O tipo da transação é obrigatório (RECEITA, DESPESA ou TRANSFERENCIA)")
     private TipoTransacao tipo;
 
-    // Opcional: sem categoria, a transação vai para a "Sem categoria" do usuário.
+    // Receita e despesa: opcional (sem ela, a transação vai para a "Sem categoria" do usuário).
+    // Transferência: não pode vir (400).
     private Long categoriaId;
 
     @NotNull(message = "O ID da conta é obrigatório")
     private Long contaId;
+
+    // Só na transferência, e obrigatória nela: a conta que recebe o dinheiro (contaId é a que paga).
+    // Na receita e na despesa não pode vir (400).
+    private Long contaDestinoId;
 }

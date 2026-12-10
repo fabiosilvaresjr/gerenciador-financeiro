@@ -4,7 +4,6 @@ import com.gerenciador.financas.dto.ContaRequestDTO;
 import com.gerenciador.financas.dto.ContaResponseDTO;
 import com.gerenciador.financas.model.Conta;
 import com.gerenciador.financas.model.TipoConta;
-import com.gerenciador.financas.model.TipoTransacao;
 import com.gerenciador.financas.model.Usuario;
 import com.gerenciador.financas.repository.ContaRepository;
 import com.gerenciador.financas.repository.TransacaoRepository;
@@ -96,7 +95,7 @@ public class ContaService {
     public void deletar(Long id, Long usuarioId) {
         // Dono primeiro: a conta de outro usuário responde 404, nunca o 409 abaixo.
         Conta conta = buscarDoUsuario(id, usuarioId);
-        if (transacaoRepository.existsByContaId(id)) {
+        if (transacaoRepository.existsByContaIdOrContaDestinoId(id, id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "A conta possui transações e não pode ser excluída.");
         }
@@ -105,26 +104,27 @@ public class ContaService {
 
     /**
      * Monta a resposta da conta com o saldo calculado:
-     * saldoAtual = saldo inicial + (receitas − despesas com data entre a dataSaldoInicial e hoje).
+     * saldoAtual = saldo inicial + (receitas − despesas − transferências saindo + transferências chegando,
+     * com data entre a dataSaldoInicial e hoje).
      *
      * - Transação anterior à dataSaldoInicial: aceita, mas fica fora do saldo e é contada em
      *   transacoesForaDoSaldo (o saldo inicial já "contém" o que aconteceu antes dessa data).
      * - Transação futura: ainda não aconteceu, então também fica fora; entra sozinha quando o dia chegar.
      */
     private ContaResponseDTO comSaldo(Conta conta) {
-        long foraDoSaldo = transacaoRepository.countByContaIdAndDataBefore(conta.getId(), conta.getDataSaldoInicial());
+        long foraDoSaldo = transacaoRepository.contarAnterioresA(conta.getId(), conta.getDataSaldoInicial());
         return ContaResponseDTO.fromEntity(conta, saldoAtual(conta), foraDoSaldo);
     }
 
     /**
-     * O saldo de hoje da conta: saldo inicial + (receitas − despesas com data entre a dataSaldoInicial
-     * e hoje). É a única regra de saldo do sistema: a conta (comSaldo) e o resumo do mês usam esta.
+     * O saldo de hoje da conta: saldo inicial + (receitas − despesas − transferências saindo +
+     * transferências chegando, com data entre a dataSaldoInicial e hoje). É a única regra de saldo do
+     * sistema: a conta (comSaldo) e o resumo do mês usam esta.
      */
     @Transactional(readOnly = true)
     public BigDecimal saldoAtual(Conta conta) {
         LocalDate hoje = LocalDate.now(relogio);
-        BigDecimal movimento = transacaoRepository.somarMovimento(
-                conta.getId(), conta.getDataSaldoInicial(), hoje, TipoTransacao.RECEITA);
+        BigDecimal movimento = transacaoRepository.somarMovimento(conta.getId(), conta.getDataSaldoInicial(), hoje);
         return conta.getSaldoInicial().add(movimento);
     }
 

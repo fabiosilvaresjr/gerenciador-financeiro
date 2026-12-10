@@ -101,6 +101,12 @@ A API sobe em `http://localhost:8080`. O Flyway aplica as migrations na primeira
 >
 > A migration V8 faz o mesmo com `transacao.usuario_id`: o índice vira `(usuario_id, data)`, usado pela listagem
 > de transações filtrada por mês ou intervalo.
+>
+> A migration V9 não apaga nem altera nenhuma linha: acrescenta a transferência e o cartão de crédito
+> ([Transferências e cartão de crédito](#transferências-e-cartão-de-crédito)). Cria `transacao.conta_destino_id`
+> (chave estrangeira com `ON DELETE RESTRICT` e índice `(conta_destino_id, data)`), deixa `categoria_id` aceitar nulo
+> (só na transferência) e cria `CHECK`s para o tipo da transação, para a consistência da transferência e para o
+> tipo de conta `CARTAO_CREDITO`.
 
 > Se aparecer `class file version 65.0 ... up to 61.0`, o `java` do terminal não é o 21. Rode com
 > `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./mvnw spring-boot:run` (ajuste o caminho do seu JDK 21).
@@ -205,7 +211,7 @@ O logout encerra a sessão do refresh token e apaga o cookie. O access token já
 | `PATCH` | `/api/categorias/{id}/arquivar` e `/desarquivar` | token |
 | `GET`, `POST` | `/api/contas` | token |
 | `GET`, `PUT`, `DELETE` | `/api/contas/{id}` | token |
-| `GET`, `POST` | `/api/transacoes` | token (`GET` aceita os filtros `mes`, `de`, `ate`, `categoriaId` e `contaId`) |
+| `GET`, `POST` | `/api/transacoes` | token (receita, despesa ou transferência; `GET` aceita os filtros `mes`, `de`, `ate`, `categoriaId` e `contaId`) |
 | `GET`, `PUT`, `DELETE` | `/api/transacoes/{id}` | token |
 | `GET` | `/api/resumo` | token (`?mes=AAAA-MM`, padrão: o mês atual; `?contaId=` para uma conta só) |
 
@@ -232,6 +238,7 @@ Todo erro responde no mesmo formato JSON, para o front tratar tudo de um jeito s
 | `404` | ID inexistente ou de outro usuário; rota inexistente | — |
 | `405` / `415` | método HTTP errado para o caminho / `Content-Type` que não é JSON | — |
 | `406` | o cliente não aceita JSON (ex.: `Accept: application/xml`) | sem corpo: nem o JSON de erro pode ser enviado |
+| `400` | combinação inválida numa transferência (sem destino, destino igual à origem, com categoria) ou destino numa receita/despesa | diz o que corrigir |
 | `409` | regra de negócio (ex.: excluir categoria com transações) ou restrição do banco numa corrida entre duas requisições | a restrição do banco **não** é citada |
 | `500` | erro inesperado | `Erro interno. Tente novamente mais tarde.` (o detalhe fica só no log) |
 
@@ -247,9 +254,9 @@ coluna do banco: `1.239` responde `400` (antes, era gravado arredondado).
 ### Contas
 
 Toda transação acontece numa conta (`contaId` é obrigatório). Uma conta tem `nome`, `tipo` (`CORRENTE`, `CARTEIRA`,
-`POUPANCA` ou `INVESTIMENTO`), `saldoInicial` (pode ser negativo) e `dataSaldoInicial`, a data em que esse saldo
-valia. No cadastro, o usuário ganha a "Carteira", com saldo zero a partir do dia do cadastro. Uma conta com
-transações não pode ser excluída (`409`).
+`POUPANCA`, `INVESTIMENTO` ou `CARTAO_CREDITO`), `saldoInicial` (pode ser negativo) e `dataSaldoInicial`, a data em que
+esse saldo valia. No cadastro, o usuário ganha a "Carteira", com saldo zero a partir do dia do cadastro. Uma conta com
+transações, inclusive como destino de uma transferência, não pode ser excluída (`409`).
 
 ```bash
 curl -X POST http://localhost:8080/api/contas -H "Authorization: Bearer $TOKEN" \
@@ -264,9 +271,11 @@ curl -X POST http://localhost:8080/api/contas -H "Authorization: Bearer $TOKEN" 
 A conta volta com dois campos calculados (não existe coluna de saldo no banco, então o saldo nunca fica diferente
 das transações):
 
-- `saldoAtual` = `saldoInicial` + receitas − despesas da conta com data **entre a `dataSaldoInicial` e hoje**, as
-  duas datas incluídas. "Hoje" é o dia em Brasília (`America/Sao_Paulo`), mesmo que o servidor rode em UTC.
-- `transacoesForaDoSaldo` = quantas transações da conta têm data **anterior** à `dataSaldoInicial`.
+- `saldoAtual` = `saldoInicial` + receitas − despesas − transferências saindo + transferências chegando, com data
+  **entre a `dataSaldoInicial` e hoje**, as duas datas incluídas. "Hoje" é o dia em Brasília (`America/Sao_Paulo`),
+  mesmo que o servidor rode em UTC.
+- `transacoesForaDoSaldo` = quantas transações da conta (inclusive transferências em que ela é a origem ou o destino)
+  têm data **anterior** à `dataSaldoInicial`.
 
 Na prática:
 
@@ -287,11 +296,15 @@ Assim, listar transações não calcula o saldo de cada uma. Para ver o saldo, u
 ```bash
 curl http://localhost:8080/api/transacoes/5 -H "Authorization: Bearer $TOKEN"
 # 200 → {"id":5,"descricao":"Mercado","valor":80.00,"data":"2026-11-28","tipo":"DESPESA",
-#        "categoria":{...}, "conta":{"id":2,"nome":"Nubank","tipo":"CORRENTE"}, "foraDoSaldo":false}
+#        "categoria":{...}, "conta":{"id":2,"nome":"Nubank","tipo":"CORRENTE"}, "contaDestino":null,
+#        "foraDoSaldo":false}
 ```
 
 > **Mudança no JSON (item 11):** até a V6, `conta` dentro da transação tinha também `saldoInicial` e
 > `dataSaldoInicial`. Agora tem só `id`, `nome` e `tipo`, e a transação ganhou o campo `foraDoSaldo`.
+>
+> **Mudança no JSON (item 21):** a transação ganhou `contaDestino` (resumida como `conta`; `null` na receita e na
+> despesa), e `categoria` passou a poder vir `null` (na transferência). O `tipo` aceita também `TRANSFERENCIA`.
 
 ### Filtrar as transações
 
@@ -302,9 +315,10 @@ curl http://localhost:8080/api/transacoes/5 -H "Authorization: Bearer $TOKEN"
 | `mes` | `?mes=2026-12` | o mês inteiro, do dia 1 ao último dia (o back calcula se são 28, 29, 30 ou 31 dias) |
 | `de` / `ate` | `?de=2026-12-01&ate=2026-12-15` | o intervalo, com **as duas pontas incluídas**; pode vir só um dos dois |
 | `categoriaId` | `?categoriaId=3` | só as transações dessa categoria (inclusive arquivada ou "Sem categoria") |
-| `contaId` | `?contaId=2` | só as transações dessa conta |
+| `contaId` | `?contaId=2` | só as transações dessa conta, inclusive as transferências que saem dela **ou chegam nela** |
 
 - **Sem filtro**, a listagem traz todas as transações do usuário (como antes do item 12).
+- `categoriaId` nunca traz transferências: elas não têm categoria.
 - **Ordem:** mais recentes primeiro; no mesmo dia, a lançada por último primeiro (maior `id`).
 - `mes` junto com `de`/`ate`, `de` depois de `ate`, ou um valor fora do formato (`mes=2026-13`, `de=ontem`,
   `categoriaId=abc`) → `400` no formato JSON padrão de erro, com o nome do parâmetro na mensagem.
@@ -334,8 +348,8 @@ curl "http://localhost:8080/api/resumo?mes=2026-06" -H "Authorization: Bearer $T
 - **`mes`** é opcional: sem ele, vale o mês atual (fuso de Brasília). A resposta diz qual mês foi usado.
 - **`contaId`** (opcional) faz a resposta **inteira** ser de uma conta só: totais, categorias e saldo.
   Conta de outro usuário ou inexistente → `404`.
-- **Totais:** somam **todas** as transações com data no mês, ou seja, exatamente as que `GET /api/transacoes?mes=`
-  lista. Isso inclui as **futuras** do mês (o aluguel lançado para o dia 20 já conta no mês) e as **fora do saldo**
+- **Totais:** somam **todas** as receitas e despesas com data no mês, ou seja, exatamente as que
+  `GET /api/transacoes?mes=` lista, menos as transferências. Isso inclui as **futuras** do mês (o aluguel lançado para o dia 20 já conta no mês) e as **fora do saldo**
   (anteriores à data do saldo inicial da conta: a despesa aconteceu naquele mês, só não mexe no saldo).
 - **`resultado`** = receitas − despesas; fica negativo quando o mês fecha no vermelho.
 - **`despesasPorCategoria`:** só as categorias com despesa no mês (inclusive arquivada e "Sem categoria"), da
@@ -344,12 +358,49 @@ curl "http://localhost:8080/api/resumo?mes=2026-06" -H "Authorization: Bearer $T
 - **`saldoAtual` é o saldo de HOJE, não o do fim do mês escolhido.** Olhando março, o saldo mostrado continua
   sendo o de agora: é a soma do `saldoAtual` de todas as contas (o mesmo de `GET /api/contas`), ou só o da
   conta do `contaId`. As transações futuras contam nos totais do mês, mas não nesse saldo.
+- **Transferências não entram** em `totalReceitas`, `totalDespesas`, `resultado` nem em `despesasPorCategoria`
+  (o dinheiro só mudou de conta). Elas aparecem só no `saldoAtual` de cada conta.
 - Valores em dinheiro sempre com 2 casas (`0.00`, não `0`).
 
-> **Limitação conhecida (transferências):** ainda não existe o tipo "transferência". Mover dinheiro de uma conta
-> para outra precisa ser lançado como uma despesa numa conta e uma receita na outra, e as duas entram nos totais:
-> o mês parece ter mais receitas e mais despesas do que teve de verdade (o `resultado` não muda, porque uma
-> anula a outra). No resumo com `contaId`, cada conta mostra o seu lado da transferência.
+### Transferências e cartão de crédito
+
+Uma transferência é **uma** transação com `tipo` `TRANSFERENCIA`: `contaId` é a conta de onde o dinheiro sai e
+`contaDestinoId` é a conta para onde ele vai. Ela não tem categoria.
+
+```bash
+curl -X POST http://localhost:8080/api/transacoes -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"descricao":"Para a poupança","valor":200.00,"data":"2026-06-10","tipo":"TRANSFERENCIA","contaId":2,"contaDestinoId":3}'
+# 201 → {"id":8,"descricao":"Para a poupança","valor":200.00,"data":"2026-06-10","tipo":"TRANSFERENCIA",
+#        "categoria":null,"conta":{"id":2,"nome":"Nubank","tipo":"CORRENTE"},
+#        "contaDestino":{"id":3,"nome":"Poupança","tipo":"POUPANCA"},"foraDoSaldo":false}
+```
+
+- **Regras (`400`):** na transferência, `contaDestinoId` é obrigatória, diferente de `contaId`, e `categoriaId` não pode
+  vir; na receita e na despesa, `contaDestinoId` não pode vir. As duas contas têm que ser do usuário (senão, `404`).
+  O `PUT` segue as mesmas regras e pode trocar o tipo (uma despesa lançada por engano vira transferência, e vice-versa).
+- **Saldo:** a origem perde o valor e o destino ganha; o saldo consolidado (soma das contas) não muda.
+- **`foraDoSaldo`:** cada conta tem a sua `dataSaldoInicial`. A transferência é marcada se a data dela for anterior à
+  de **pelo menos uma** das duas contas; ela fica fora do saldo dessa conta e entra no da outra.
+- **Resumo e filtros:** fora dos totais e das categorias do resumo; `?contaId=` traz a transferência nas duas contas.
+- O banco garante as mesmas regras com `CHECK`s (nem um SQL direto grava uma transferência pela metade), e a chave
+  estrangeira do destino é `ON DELETE RESTRICT`.
+
+**Cartão de crédito** é uma conta de tipo `CARTAO_CREDITO`, e o saldo negativo é o que se deve:
+
+| Acontecimento | Como lançar | Efeito |
+|---|---|---|
+| Fatura em aberto ao cadastrar o cartão | `saldoInicial` negativo (ex.: `-1500.00`) | o saldo começa devendo |
+| Compra | despesa no cartão, com a categoria da compra | a dívida cresce; entra no resumo no mês da compra |
+| Estorno | receita no cartão | a dívida diminui |
+| Pagamento da fatura | transferência da conta corrente para o cartão | a corrente cai, o cartão volta a zero; **não** entra no resumo |
+
+Assim cada compra conta uma vez só nas despesas do mês: antes, lançar também o pagamento como despesa contava o
+mesmo gasto duas vezes.
+
+> **Limitações (por enquanto):** sem fechamento nem vencimento (a "fatura" é o saldo atual do cartão), sem limite e
+> sem parcelamento (uma compra parcelada é lançada pelo total na data da compra, ou uma despesa por mês, à mão).
+> Também ainda não existe filtro por `tipo` na listagem nem os totais de transferências no resumo.
 
 ### Arquivar categoria e "Sem categoria"
 
@@ -422,7 +473,8 @@ O que é coberto (`src/test/java/.../controller/`):
   confere com o token de A que os dados dele continuam iguais. O saldo de cada um conta só as próprias transações.
   Nos filtros, B não vê as transações de A no mesmo mês e recebe o mesmo `404` de um ID inexistente ao filtrar
   pela categoria ou pela conta de A. No resumo do mês, B não vê os totais, as categorias nem o saldo de A, e o
-  `contaId` de A responde o mesmo `404` de uma conta inexistente.
+  `contaId` de A responde o mesmo `404` de uma conta inexistente. Transferir para a conta de A ou a partir dela, ou
+  mover o destino de uma transferência para a conta de A, também responde `404`, sem gravar nada.
 - `ErrosPadronizadosIntegracaoTest`: o formato JSON de todo erro. JSON malformado e corpo ausente (`400`), enum, data,
   texto num campo numérico, objeto num campo de texto e ID maior que o limite (`400` com o campo em `campos`, sem citar classes nem o Jackson),
   rota inexistente (`404`), método errado (`405`), `Content-Type` texto (`415`), `Accept` XML (`406` sem corpo), parâmetro obrigatório ausente (`400`
@@ -437,6 +489,14 @@ O que é coberto (`src/test/java/.../controller/`):
   nova ou ao mover uma transação para ela, e a transação antiga que continua com ela e pode ser editada.
 - `SemCategoriaIntegracaoTest`: transação sem `categoriaId` vai para a "Sem categoria" do próprio usuário; ela não pode
   ser arquivada, renomeada nem excluída; e o banco recusa uma segunda "Sem categoria" ou arquivá-la direto no SQL.
+- `TransferenciaIntegracaoTest`: transferência numa linha só (sai da origem, entra no destino, saldo consolidado
+  igual), `400` das regras no `POST` e no `PUT`, `PUT` trocando o destino (três contas) e trocando transferência por
+  despesa e de volta (categoria `null` também no banco), exclusão devolvendo os saldos, `409` ao excluir a conta de
+  origem ou de destino, a data contra a `dataSaldoInicial` de cada conta (anterior só ao destino, só à origem, às duas,
+  futura, no dia do saldo inicial e hoje), resumo sem a transferência nos totais e nas categorias (geral e por conta),
+  filtros (`contaId` nas duas contas, `categoriaId` sem transferência), o cartão de crédito completo (saldo inicial
+  negativo, compras, estorno, pagamento da fatura e o resumo contando cada compra uma vez), listagem sem N+1 com a
+  conta de destino, os `CHECK`s da V9 recusando SQL direto e a chave estrangeira `ON DELETE RESTRICT`.
 - `ContaIntegracaoTest`: CRUD de conta, a "Carteira" do cadastro, 400 de validação (inclusive saldo com mais de 2
   casas), 409 ao excluir conta com transações, e a conta dentro da transação (resumida; criar, mudar de conta, conta inexistente).
 - `SaldoContaIntegracaoTest`: saldo calculado. Conta sem transações (saldo = inicial), receita soma e despesa
@@ -446,9 +506,10 @@ O que é coberto (`src/test/java/.../controller/`):
   de conta e a exclusão de uma transação. Também o **fuso**: às 22h de Brasília (01h UTC do dia seguinte) a
   transação do dia seguinte ainda é futura. Os testes usam um relógio parado (`IntegracaoTestBase.HOJE`), não o do
   computador.
-- `MigracaoV5Test` e `MigracaoV6Test`: aplicam as migrations até a versão anterior num banco separado, gravam usuários
+- `MigracaoV5Test`, `MigracaoV6Test` e `MigracaoV9Test`: aplicam as migrations até a versão anterior num banco separado, gravam usuários
   e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada usuário sem arquivar nada; a V6
-  dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar nenhuma. A parte comum fica em
+  dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar nenhuma; a V9 mantém as receitas e
+despesas antigas iguais (passam nos `CHECK`s novos) e passa a aceitar uma conta de cartão e uma transferência. A parte comum fica em
   `MigracaoTestBase`.
 
 A configuração comum (container, propriedades, relógio parado em `HOJE`, limpeza das tabelas antes de cada teste e

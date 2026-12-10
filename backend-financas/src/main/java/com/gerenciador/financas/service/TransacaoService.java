@@ -5,6 +5,7 @@ import com.gerenciador.financas.dto.TransacaoRequestDTO;
 import com.gerenciador.financas.dto.TransacaoResponseDTO;
 import com.gerenciador.financas.model.Categoria;
 import com.gerenciador.financas.model.Conta;
+import com.gerenciador.financas.model.TipoTransacao;
 import com.gerenciador.financas.model.Transacao;
 import com.gerenciador.financas.repository.TransacaoRepository;
 import com.gerenciador.financas.repository.TransacaoSpecs;
@@ -91,40 +92,20 @@ public class TransacaoService {
 
     @Transactional
     public TransacaoResponseDTO criar(TransacaoRequestDTO dto, Long usuarioId) {
-        // Sem categoria → "Sem categoria"; de outro usuário → 404; arquivada → 409.
-        Categoria categoria = categoriaService.buscarParaTransacao(dto.getCategoriaId(), usuarioId);
-        // Conta de outro usuário → 404, igual a uma conta que não existe.
-        Conta conta = contaService.buscarDoUsuario(dto.getContaId(), usuarioId);
-
         Transacao transacao = Transacao.builder()
-                .descricao(dto.getDescricao())
-                .valor(dto.getValor())
-                .data(dto.getData())
-                .tipo(dto.getTipo())
-                .categoria(categoria)
-                .conta(conta)
                 .usuario(usuarioRepository.getReferenceById(usuarioId))
                 .build();
-
-        Transacao salva = transacaoRepository.save(transacao);
-        return TransacaoResponseDTO.fromEntity(salva);
+        preencher(transacao, dto, usuarioId);
+        return TransacaoResponseDTO.fromEntity(transacaoRepository.save(transacao));
     }
 
     @Transactional
     public TransacaoResponseDTO atualizar(Long id, TransacaoRequestDTO dto, Long usuarioId) {
+        // Dono da transação primeiro: a de outro usuário responde 404 antes de qualquer outra regra.
         Transacao transacao = buscarDoUsuario(id, usuarioId);
-        Categoria categoria = categoriaDaAtualizacao(transacao, dto.getCategoriaId(), usuarioId);
-        Conta conta = contaService.buscarDoUsuario(dto.getContaId(), usuarioId);
-
-        transacao.setDescricao(dto.getDescricao());
-        transacao.setValor(dto.getValor());
-        transacao.setData(dto.getData());
-        transacao.setTipo(dto.getTipo());
-        transacao.setCategoria(categoria);
-        transacao.setConta(conta);
-
-        Transacao atualizada = transacaoRepository.save(transacao);
-        return TransacaoResponseDTO.fromEntity(atualizada);
+        // O PUT pode até trocar o tipo (ex.: uma despesa lançada por engano vira transferência).
+        preencher(transacao, dto, usuarioId);
+        return TransacaoResponseDTO.fromEntity(transacaoRepository.save(transacao));
     }
 
     @Transactional
@@ -133,13 +114,62 @@ public class TransacaoService {
     }
 
     /**
+     * Copia os dados da requisição para a transação (nova ou existente), conferindo as regras:
+     *
+     * 1. A combinação de campos (400), antes de ir ao banco: ver conferirCombinacao.
+     * 2. Categoria (só receita e despesa): sem ela → "Sem categoria"; de outro usuário → 404;
+     *    arquivada → 409. A transferência fica sem categoria.
+     * 3. Conta e, na transferência, conta de destino: de outro usuário (ou inexistente) → 404.
+     */
+    private void preencher(Transacao transacao, TransacaoRequestDTO dto, Long usuarioId) {
+        conferirCombinacao(dto);
+        boolean transferencia = dto.getTipo() == TipoTransacao.TRANSFERENCIA;
+
+        Categoria categoria = transferencia ? null : categoriaDaTransacao(transacao, dto.getCategoriaId(), usuarioId);
+        Conta conta = contaService.buscarDoUsuario(dto.getContaId(), usuarioId);
+        Conta contaDestino = transferencia ? contaService.buscarDoUsuario(dto.getContaDestinoId(), usuarioId) : null;
+
+        transacao.setDescricao(dto.getDescricao());
+        transacao.setValor(dto.getValor());
+        transacao.setData(dto.getData());
+        transacao.setTipo(dto.getTipo());
+        transacao.setCategoria(categoria);
+        transacao.setConta(conta);
+        transacao.setContaDestino(contaDestino);
+    }
+
+    /**
+     * Regras da transferência (item 21), conferidas só com o que veio na requisição:
+     * - transferência: contaDestinoId obrigatória, diferente da contaId, e sem categoriaId;
+     * - receita e despesa: sem contaDestinoId.
+     * O banco tem a mesma regra num CHECK (V9); aqui ela vira um 400 com uma mensagem clara.
+     */
+    private void conferirCombinacao(TransacaoRequestDTO dto) {
+        if (dto.getTipo() == TipoTransacao.TRANSFERENCIA) {
+            if (dto.getContaDestinoId() == null) {
+                throw requisicaoInvalida("Na transferência, a conta de destino (contaDestinoId) é obrigatória.");
+            }
+            if (dto.getContaDestinoId().equals(dto.getContaId())) {
+                throw requisicaoInvalida("A conta de destino deve ser diferente da conta de origem.");
+            }
+            if (dto.getCategoriaId() != null) {
+                throw requisicaoInvalida("A transferência não tem categoria: não envie categoriaId.");
+            }
+        } else if (dto.getContaDestinoId() != null) {
+            throw requisicaoInvalida("Só a transferência tem conta de destino: não envie contaDestinoId em "
+                    + dto.getTipo() + ".");
+        }
+    }
+
+    /**
      * Uma transação antiga pode continuar na categoria dela mesmo que ela tenha sido arquivada
      * (senão não daria para corrigir o valor ou a descrição). A regra do arquivamento só vale
-     * para a categoria nova, quando a transação muda de categoria.
+     * para a categoria nova: numa transação nova, quando a transação muda de categoria, ou quando
+     * uma transferência (sem categoria) vira receita ou despesa.
      */
-    private Categoria categoriaDaAtualizacao(Transacao transacao, Long categoriaId, Long usuarioId) {
+    private Categoria categoriaDaTransacao(Transacao transacao, Long categoriaId, Long usuarioId) {
         Categoria atual = transacao.getCategoria();
-        if (categoriaId != null && categoriaId.equals(atual.getId())) {
+        if (atual != null && categoriaId != null && categoriaId.equals(atual.getId())) {
             return atual;
         }
         return categoriaService.buscarParaTransacao(categoriaId, usuarioId);

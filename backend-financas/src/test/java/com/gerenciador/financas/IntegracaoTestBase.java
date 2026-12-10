@@ -155,12 +155,17 @@ public abstract class IntegracaoTestBase {
     }
 
     protected Long criarConta(String auth, String nome, String saldoInicial, LocalDate dataSaldoInicial) throws Exception {
+        return criarConta(auth, nome, "CORRENTE", saldoInicial, dataSaldoInicial);
+    }
+
+    protected Long criarConta(String auth, String nome, String tipo, String saldoInicial, LocalDate dataSaldoInicial)
+            throws Exception {
         MvcResult resultado = mockMvc.perform(post("/api/contas")
                         .header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"nome": "%s", "tipo": "CORRENTE", "saldoInicial": %s, "dataSaldoInicial": "%s"}
-                                """.formatted(nome, saldoInicial, dataSaldoInicial)))
+                                {"nome": "%s", "tipo": "%s", "saldoInicial": %s, "dataSaldoInicial": "%s"}
+                                """.formatted(nome, tipo, saldoInicial, dataSaldoInicial)))
                 .andExpect(status().isCreated())
                 .andReturn();
         return lerId(resultado);
@@ -183,6 +188,25 @@ public abstract class IntegracaoTestBase {
         return """
                 {"descricao": "%s", "valor": %s, "data": "%s", "tipo": "%s", "categoriaId": %d, "contaId": %d}
                 """.formatted(descricao, valor, data, tipo, categoriaId, contaId);
+    }
+
+    /** Cria uma transferência de origemId para destinoId e devolve o ID. */
+    protected Long transferir(String auth, String valor, LocalDate data, Long origemId, Long destinoId) throws Exception {
+        MvcResult resultado = mockMvc.perform(post("/api/transacoes")
+                        .header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transferenciaJson(valor, data.toString(), origemId, destinoId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return lerId(resultado);
+    }
+
+    /** Corpo de uma transferência: sem categoriaId, com contaDestinoId. */
+    protected String transferenciaJson(String valor, String data, Long origemId, Long destinoId) {
+        return """
+                {"descricao": "Transferência", "valor": %s, "data": "%s", "tipo": "TRANSFERENCIA",
+                 "contaId": %d, "contaDestinoId": %d}
+                """.formatted(valor, data, origemId, destinoId);
     }
 
     /** ID da "Carteira" que o usuário do token ganhou no cadastro. */
