@@ -1,0 +1,51 @@
+<main class="pagina-de-entrada">
+  <mat-card class="cartao-de-entrada" appearance="outlined">
+    @if (enviando()) {
+      <mat-progress-bar mode="indeterminate" />
+    }
+    <mat-card-header>
+      <mat-card-title><h1>Entrar</h1></mat-card-title>
+      <mat-card-subtitle>Finanças</mat-card-subtitle>
+    </mat-card-header>
+
+    <mat-card-content>
+      @if (aviso(); as texto) {
+        <p class="recado" role="status">{{ texto }}</p>
+      }
+      @if (erro(); as texto) {
+        <p class="recado recado-de-erro" role="alert">{{ texto }}</p>
+      }
+
+      <form [formGroup]="formulario" (ngSubmit)="entrar()" novalidate>
+        <mat-form-field>
+          <mat-label>Usuário</mat-label>
+          <input
+            matInput
+            formControlName="username"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+          />
+          <mat-error>{{ mensagemDoCampo(formulario.controls.username) }}</mat-error>
+        </mat-form-field>
+
+        <mat-form-field>
+          <mat-label>Senha</mat-label>
+          <input
+            matInput
+            type="password"
+            formControlName="password"
+            autocomplete="current-password"
+          />
+          <mat-error>{{ mensagemDoCampo(formulario.controls.password) }}</mat-error>
+        </mat-form-field>
+
+        <button matButton="filled" type="submit" [disabled]="enviando()">Entrar</button>
+      </form>
+    </mat-card-content>
+
+    <mat-card-actions>
+      <a matButton routerLink="/cadastro">Criar uma conta</a>
+    </mat-card-actions>
+  </mat-card>
+</main>

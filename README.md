@@ -1,7 +1,8 @@
 # Gerenciador de Finanças
 
-API REST para controle de finanças pessoais (categorias, transações de receita/despesa e usuários com login JWT).
-Hoje existe só o back-end; o front-end Angular e o restante do MVP estão planejados.
+API REST para controle de finanças pessoais (categorias, transações de receita/despesa e usuários com login JWT)
+e o front-end Angular que a usa. No front, por enquanto, existem o login, o cadastro e a tela inicial (ver
+[Front-end](#front-end-angular)); as telas de contas, categorias, transações e o dashboard vêm em seguida.
 
 ## Stack
 
@@ -10,15 +11,22 @@ Hoje existe só o back-end; o front-end Angular e o restante do MVP estão plane
 - PostgreSQL 16 via Docker Compose, schema versionado com Flyway (`ddl-auto=validate`)
 - Lombok
 - Testes de integração com JUnit 5, MockMvc e Testcontainers (PostgreSQL 16)
+- Front-end: Angular 22 (componentes standalone, signals, formulários reativos tipados), Angular Material,
+  Node 24; testes com Vitest
 
 ## Estrutura
 
 ```
-.github/workflows/ci.yml   # CI: ./mvnw verify em cada PR e push na main
+.github/workflows/ci.yml   # CI: back (./mvnw verify) e front (build + testes) em cada PR e push na main
 docker-compose.yml         # PostgreSQL 16 (banco "financas")
 backend-financas/          # API Spring Boot
   .env.example             # modelo do .env (segredos locais, fora do Git)
   src/main/resources/db/migration/   # migrations Flyway (V1 a V6)
+frontend-financas/         # front-end Angular
+  proxy.conf.json          # em desenvolvimento, repassa /api para a API (:8080)
+  src/app/core/            # autenticação, interceptors, erros da API, pt-BR
+  src/app/layout/          # moldura das telas de quem está logado (barra do topo, menu)
+  src/app/paginas/         # telas (login, cadastro, início)
 ```
 
 ## 1. Configurar o `.env`
@@ -534,3 +542,81 @@ No GitHub Actions o mesmo relatório é publicado como artefato `relatorio-jacoc
 
 Este README não traz os percentuais de cobertura, porque eles mudam a cada tarefa e ficariam desatualizados. Para
 saber os números do momento, gere o relatório localmente ou abra o artefato da última execução do CI.
+
+## Front-end (Angular)
+
+Fica em `frontend-financas/`. Precisa do **Node 24** (a versão está no `.nvmrc`; com o `nvm`, basta `nvm use`
+dentro da pasta) e da **API rodando** em `http://localhost:8080` (seções 2 e 3).
+
+```bash
+cd frontend-financas
+nvm use          # Node 24, do .nvmrc (a primeira vez: nvm install)
+npm ci           # instala as dependências exatamente como no package-lock.json
+npm start        # ng serve em http://localhost:4200
+```
+
+Abra `http://localhost:4200`, crie uma conta e entre.
+
+### Proxy de desenvolvimento
+
+O `ng serve` repassa toda chamada a `/api/...` para a API (`proxy.conf.json`). O navegador só fala com
+`localhost:4200`: front e API ficam na **mesma origem**, sem CORS. O proxy **não reescreve o caminho**
+(`/api/auth/refresh` chega à API como `/api/auth/refresh`): o cookie do refresh token tem `Path=/api/auth`, e o
+navegador só o manda para esse caminho. O servidor web do item 22 vai seguir a mesma regra.
+
+**Celular na rede de casa:** `npm start -- --host 0.0.0.0` e, no celular, `http://<ip-do-computador>:4200`. Em
+`http://localhost` o navegador aceita o cookie `Secure`, mas pelo IP não (não é HTTPS): para testar pelo celular,
+ponha `COOKIE_SEGURO=false` no `.env` da API até o HTTPS do item 22 (ver seção 1).
+
+### Sessão no navegador
+
+| Situação | O que o front faz |
+|---|---|
+| Login | Guarda o access token **só em memória** (nada no `localStorage`/`sessionStorage`). O refresh token fica no cookie `HttpOnly`, que o JavaScript não lê. |
+| Abrir ou recarregar a página (F5) | Antes da primeira tela, chama `POST /api/auth/refresh` (com `X-Financas`). Com o cookie válido, abre direto a tela pedida; sem ele, vai para o login, que depois volta à tela pedida (`?voltar=`). |
+| API responde 401 (access token de 15 min venceu) | Renova o token **uma vez só**, mesmo com várias requisições falhando juntas (as outras esperam a mesma renovação), e repete cada requisição com o token novo. |
+| A renovação dá 401 (sessão vencida ou revogada) | Limpa a sessão e vai para o login com "Sua sessão expirou", guardando a tela atual. |
+| A renovação falha por falta de conexão | Mantém a sessão (o cookie pode estar válido) e mostra o aviso de conexão. |
+| Sair | Chama `POST /api/auth/logout`, limpa o token (mesmo se a chamada falhar) e avisa as outras abas abertas, que também voltam ao login. |
+| Várias abas | Cada aba tem o seu access token; o cookie é um só. Duas abas abrindo juntas ou dois F5 rápidos caem na janela de tolerância de 10 s da API. |
+
+Cadastro não entra direto: depois de cadastrar, o app vai para o login com "Cadastro feito".
+
+### Erros da API
+
+Um interceptor só (`core/erros/erros.interceptor.ts`) transforma qualquer erro de chamada à API num `ErroApi`
+(`status`, `mensagem`, `campos`). Sem conexão, API fora do ar (502/503/504) e erro 5xx viram um aviso na parte de
+baixo da tela, com uma mensagem nossa (nunca o texto do servidor). Os outros erros vão para a tela: a função
+`aplicarErros` põe cada item de `campos` (400) embaixo do campo de mesmo nome no formulário, e a mensagem sem campo
+(409, 401 do login) aparece no topo.
+
+### Formatação e dinheiro
+
+- Tudo em pt-BR: `{{ valor | currency }}` mostra `R$ 1.234,56` e `{{ data | date }}` mostra `15/06/2026`.
+  Datas `AAAA-MM-DD` da API passam pelo `DatePipe`, nunca por `new Date('2026-06-15')`, que lê meia-noite em UTC e
+  em Brasília mostraria o dia 14.
+- O front **não faz contas com dinheiro**: saldos e totais vêm prontos da API e só são formatados. Os campos de valor
+  dos formulários (a partir das telas de transações) serão texto, convertido para `"1234.56"` sem passar por número
+  de ponto flutuante e enviado como texto à API.
+
+### Testes do front
+
+```bash
+npm test           # modo observação: roda de novo a cada mudança
+npm run test:ci    # uma vez, com cobertura em coverage/ (abra coverage/frontend-financas/index.html)
+```
+
+Os testes usam **Vitest** com `jsdom` (sem abrir navegador) e a API simulada (`HttpTestingController`), no fuso de
+Brasília (`TZ=America/Sao_Paulo` nos scripts do `package.json`). Cobrem:
+
+- `autenticacao.service.spec.ts`: refresh ao abrir a página (200, 401, sem conexão; um só mesmo chamado duas vezes),
+  token só em memória, renovação compartilhada, nova renovação depois de uma terminada, refresh que falha (401 e sem
+  conexão), logout (com 204, 500 e sem conexão) e o aviso entre abas.
+- `autenticacao.interceptor.spec.ts`: cabeçalho `Authorization`, 401 → renova e repete, 3 requisições simultâneas
+  com um só refresh, 401 atrasado, repetição com 401 sem laço, 401 do `/login` e do próprio `/refresh` sem renovação.
+- `guards.spec.ts`: o F5 numa rota protegida com cookie válido vai direto a ela (com a configuração real do app),
+  login guardando a rota pedida, `?voltar=` só com caminhos do app.
+- `erros.spec.ts`, `locale.spec.ts` e as telas (`login`, `cadastro`, `casca`, `inicio`).
+
+No GitHub Actions, o job `front` roda o build de produção e os testes, e publica a cobertura como artefato
+`cobertura-front`.

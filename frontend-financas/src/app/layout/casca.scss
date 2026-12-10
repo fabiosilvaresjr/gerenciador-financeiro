@@ -1,0 +1,48 @@
+.casca {
+  height: 100%;
+}
+
+.menu-lateral {
+  width: 240px;
+}
+
+.barra-do-topo {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  gap: 8px;
+}
+
+.nome-do-app {
+  font-weight: 500;
+}
+
+.espaco {
+  flex: 1;
+}
+
+.nome-do-usuario {
+  font: var(--mat-sys-body-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Conteúdo com margem menor no celular e largura limitada no computador.
+.conteudo {
+  padding: 16px;
+  max-width: 1100px;
+}
+
+@media (min-width: 960px) {
+  .conteudo {
+    padding: 24px 32px;
+  }
+}
+
+// Em telas bem estreitas, o nome do usuário sai da barra para caber o botão Sair.
+@media (max-width: 359.98px) {
+  .nome-do-usuario {
+    display: none;
+  }
+}
