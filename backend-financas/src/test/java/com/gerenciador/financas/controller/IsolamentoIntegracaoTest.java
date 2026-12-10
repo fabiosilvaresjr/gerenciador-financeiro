@@ -364,6 +364,50 @@ class IsolamentoIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(jsonPath("$.conta.id").value(carteiraDoBruno));
     }
 
+    // ---------- Transferências (item 21) ----------
+
+    @Test
+    void transferirParaAContaDeOutroUsuarioResponde404ENaoGrava() throws Exception {
+        mockMvc.perform(post("/api/transacoes")
+                        .header("Authorization", authBruno)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transferenciaJson("10.00", "2026-06-10", carteira(authBruno), contaDaAna)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: " + contaDaAna));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM transacao", Integer.class)).isEqualTo(1);
+        conferirContaDaAnaIntacta();
+    }
+
+    @Test
+    void transferirDaContaDeOutroUsuarioResponde404ENaoGrava() throws Exception {
+        mockMvc.perform(post("/api/transacoes")
+                        .header("Authorization", authBruno)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transferenciaJson("10.00", "2026-06-10", contaDaAna, carteira(authBruno))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Conta não encontrada com o ID: " + contaDaAna));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM transacao", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void moverODestinoDaPropriaTransferenciaParaContaDeOutroUsuarioResponde404ENaoAltera() throws Exception {
+        Long carteiraDoBruno = carteira(authBruno);
+        Long poupancaDoBruno = criarConta(authBruno, "Poupança do Bruno", "0.00", HOJE);
+        Long transferencia = transferir(authBruno, "10.00", HOJE, carteiraDoBruno, poupancaDoBruno);
+
+        mockMvc.perform(put("/api/transacoes/{id}", transferencia)
+                        .header("Authorization", authBruno)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transferenciaJson("10.00", HOJE.toString(), carteiraDoBruno, contaDaAna)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/transacoes/{id}", transferencia).header("Authorization", authBruno))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.contaDestino.id").value(poupancaDoBruno));
+    }
+
     // ---------- Conferências com o token da Ana ----------
 
     private void conferirContaDaAnaIntacta() throws Exception {

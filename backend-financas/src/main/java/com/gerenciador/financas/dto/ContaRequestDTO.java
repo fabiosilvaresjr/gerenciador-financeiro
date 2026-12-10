@@ -23,10 +23,11 @@ public class ContaRequestDTO {
     @Size(max = 100, message = "O nome da conta deve ter no máximo 100 caracteres")
     private String nome;
 
-    @NotNull(message = "O tipo da conta é obrigatório (CORRENTE, CARTEIRA, POUPANCA ou INVESTIMENTO)")
+    @NotNull(message = "O tipo da conta é obrigatório (CORRENTE, CARTEIRA, POUPANCA, INVESTIMENTO ou CARTAO_CREDITO)")
     private TipoConta tipo;
 
-    // Pode ser zero ou negativo (ex.: conta que começa no cheque especial).
+    // Pode ser zero ou negativo (ex.: conta que começa no cheque especial, ou a fatura em aberto de
+    // um cartão de crédito).
     // @Digits segue a coluna NUMERIC(15, 2): até 13 dígitos inteiros e 2 decimais.
     @NotNull(message = "O saldo inicial é obrigatório (use 0 se a conta começa zerada)")
     @Digits(integer = 13, fraction = 2, message = "O saldo inicial deve ter no máximo 13 dígitos inteiros e 2 decimais")
