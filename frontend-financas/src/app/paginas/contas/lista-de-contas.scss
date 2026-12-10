@@ -1,0 +1,38 @@
+// Uma coluna no celular; no computador, quantas couberem com pelo menos 280px cada.
+.grade-de-contas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cartao-de-conta {
+  height: 100%;
+}
+
+.saldo-atual {
+  margin: 8px 0 0;
+  font: var(--mat-sys-headline-small);
+}
+
+.saldo-negativo {
+  color: var(--mat-sys-error);
+}
+
+.legenda-do-saldo,
+.saldo-inicial {
+  margin: 4px 0 0;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.aviso-fora-do-saldo {
+  margin: 12px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+  font: var(--mat-sys-body-small);
+}

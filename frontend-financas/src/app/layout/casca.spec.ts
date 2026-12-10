@@ -4,7 +4,13 @@ import { TestBed } from '@angular/core/testing';
 import { Router, Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
-import { TelaVazia, URL_LOGOUT, logar, providersDeTeste } from '../../testes/apoio';
+import {
+  conferirRequisicoes,
+  logar,
+  providersDeTeste,
+  TelaVazia,
+  URL_LOGOUT,
+} from '../../testes/apoio';
 import { texto } from '../../testes/telas';
 import { AutenticacaoService } from '../core/autenticacao/autenticacao.service';
 import { registrarIcones } from '../core/icones';
@@ -27,10 +33,21 @@ describe('Casca', () => {
     await harness.navigateByUrl('/', Casca);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => conferirRequisicoes(http));
 
   it('mostra o nome do usuário na barra do topo', () => {
     expect(texto(harness.fixture, '.nome-do-usuario')).toBe('ana');
+  });
+
+  it('o menu leva a Início, Contas e Categorias', () => {
+    const links = Array.from(
+      harness.fixture.nativeElement.querySelectorAll('mat-sidenav a'),
+    ) as HTMLAnchorElement[];
+    expect(links.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
+      ['Início', '/'],
+      ['Contas', '/contas'],
+      ['Categorias', '/categorias'],
+    ]);
   });
 
   it('Sair: chama o /logout e volta ao login', async () => {

@@ -1,0 +1,62 @@
+<header class="cabecalho-da-pagina">
+  <h1>Categorias</h1>
+  <button matButton="filled" type="button" (click)="nova()">Nova categoria</button>
+</header>
+
+<mat-slide-toggle
+  class="mostrar-arquivadas"
+  [checked]="mostrarArquivadas()"
+  (change)="alternarArquivadas($event.checked)"
+>
+  Mostrar arquivadas
+</mat-slide-toggle>
+
+@if (carregando()) {
+  <mat-progress-bar mode="indeterminate" />
+} @else if (falhou()) {
+  <div class="estado-da-lista" role="alert">
+    <p>Não foi possível carregar as categorias.</p>
+    <button matButton="outlined" type="button" (click)="carregar()">Tentar de novo</button>
+  </div>
+} @else {
+  <ul class="lista-de-categorias">
+    @for (categoria of categoriasEmOrdem(); track categoria.id) {
+      <li class="categoria" [class.arquivada]="categoria.arquivada">
+        <div class="texto">
+          <span class="nome-da-categoria">{{ categoria.nome }}</span>
+          @if (categoria.arquivada) {
+            <span class="etiqueta">Arquivada</span>
+          }
+          @if (categoria.semCategoria) {
+            <span class="dica">Recebe as transações sem categoria</span>
+          }
+        </div>
+
+        @if (!categoria.semCategoria) {
+          <button
+            matIconButton
+            type="button"
+            class="acoes"
+            [matMenuTriggerFor]="menu"
+            [attr.aria-label]="'Ações da categoria ' + categoria.nome"
+          >
+            <mat-icon svgIcon="mais" />
+          </button>
+          <mat-menu #menu="matMenu">
+            <button mat-menu-item type="button" (click)="renomear(categoria)">Renomear</button>
+            @if (categoria.arquivada) {
+              <button mat-menu-item type="button" (click)="desarquivar(categoria)">
+                Desarquivar
+              </button>
+            } @else {
+              <button mat-menu-item type="button" (click)="arquivar(categoria)">Arquivar</button>
+            }
+            <button mat-menu-item type="button" (click)="excluir(categoria)">Excluir</button>
+          </mat-menu>
+        }
+      </li>
+    } @empty {
+      <li class="estado-da-lista">Nenhuma categoria ativa.</li>
+    }
+  </ul>
+}

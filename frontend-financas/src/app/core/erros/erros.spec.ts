@@ -2,7 +2,12 @@ import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
-import { AvisosFalsos, corpoDeErro, providersDeTeste } from '../../../testes/apoio';
+import {
+  AvisosFalsos,
+  conferirRequisicoes,
+  corpoDeErro,
+  providersDeTeste,
+} from '../../../testes/apoio';
 import { aplicarErros } from './aplicar-erros';
 import { AvisosService } from './avisos.service';
 import { ErroApi, MENSAGEM_ERRO_NO_SERVIDOR, MENSAGEM_SEM_CONEXAO } from './erro-api';
@@ -20,7 +25,7 @@ describe('errosInterceptor', () => {
     avisos = TestBed.inject(AvisosService) as unknown as AvisosFalsos;
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => conferirRequisicoes(http));
 
   /** Faz um GET, responde com o status e o corpo dados e devolve o erro que a tela recebe. */
   function erroRecebido(

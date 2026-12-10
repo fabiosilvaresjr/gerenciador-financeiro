@@ -86,3 +86,66 @@ body {
   background: var(--mat-sys-error-container);
   color: var(--mat-sys-on-error-container);
 }
+
+// ---------- Telas internas (dentro da casca) ----------
+
+// Título da tela com o botão principal ao lado; no celular, o botão desce se não couber.
+.cabecalho-da-pagina {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+
+  h1 {
+    margin: 0;
+    font: var(--mat-sys-headline-small);
+  }
+}
+
+// Lista vazia, falha ao carregar, registro que não existe mais.
+.estado-da-lista {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Formulário de uma tela: largura toda no celular, no máximo 560px no computador.
+.pagina-de-formulario {
+  max-width: 560px;
+
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  mat-form-field {
+    width: 100%;
+  }
+}
+
+// "Tenho / Devo" ao lado do valor; no celular estreito, o seletor fica em cima.
+.linha-do-saldo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+
+  .seletor-do-sinal {
+    margin-top: 4px;
+  }
+
+  .campo-do-saldo {
+    flex: 1 1 220px;
+  }
+}
+
+.botoes-do-formulario {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

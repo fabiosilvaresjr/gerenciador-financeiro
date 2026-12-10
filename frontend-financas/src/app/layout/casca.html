@@ -18,6 +18,28 @@
         <mat-icon matListItemIcon svgIcon="inicio" />
         <span matListItemTitle>Início</span>
       </a>
+      <a
+        mat-list-item
+        routerLink="/contas"
+        routerLinkActive
+        #contas="routerLinkActive"
+        [activated]="contas.isActive"
+        (click)="fecharNoCelular(menu)"
+      >
+        <mat-icon matListItemIcon svgIcon="contas" />
+        <span matListItemTitle>Contas</span>
+      </a>
+      <a
+        mat-list-item
+        routerLink="/categorias"
+        routerLinkActive
+        #categorias="routerLinkActive"
+        [activated]="categorias.isActive"
+        (click)="fecharNoCelular(menu)"
+      >
+        <mat-icon matListItemIcon svgIcon="categorias" />
+        <span matListItemTitle>Categorias</span>
+      </a>
     </mat-nav-list>
   </mat-sidenav>
 

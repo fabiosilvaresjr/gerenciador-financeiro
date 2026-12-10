@@ -1,8 +1,8 @@
 # Gerenciador de Finanças
 
 API REST para controle de finanças pessoais (categorias, transações de receita/despesa e usuários com login JWT)
-e o front-end Angular que a usa. No front, por enquanto, existem o login, o cadastro e a tela inicial (ver
-[Front-end](#front-end-angular)); as telas de contas, categorias, transações e o dashboard vêm em seguida.
+e o front-end Angular que a usa. No front, por enquanto, existem o login, o cadastro, a tela inicial e as telas de
+contas e de categorias (ver [Front-end](#front-end-angular)); as telas de transações e o dashboard vêm em seguida.
 
 ## Stack
 
@@ -21,12 +21,14 @@ e o front-end Angular que a usa. No front, por enquanto, existem o login, o cada
 docker-compose.yml         # PostgreSQL 16 (banco "financas")
 backend-financas/          # API Spring Boot
   .env.example             # modelo do .env (segredos locais, fora do Git)
-  src/main/resources/db/migration/   # migrations Flyway (V1 a V6)
+  src/main/resources/db/migration/   # migrations Flyway (V1 a V9)
 frontend-financas/         # front-end Angular
   proxy.conf.json          # em desenvolvimento, repassa /api para a API (:8080)
   src/app/core/            # autenticação, interceptors, erros da API, pt-BR
   src/app/layout/          # moldura das telas de quem está logado (barra do topo, menu)
-  src/app/paginas/         # telas (login, cadastro, início)
+  src/app/compartilhado/   # peças comuns às telas (campo de dinheiro, diálogo de confirmação, datas)
+  src/app/dados/           # chamadas à API de contas e categorias
+  src/app/paginas/         # telas (login, cadastro, início, contas, categorias)
 ```
 
 ## 1. Configurar o `.env`
@@ -506,7 +508,8 @@ O que é coberto (`src/test/java/.../controller/`):
   negativo, compras, estorno, pagamento da fatura e o resumo contando cada compra uma vez), listagem sem N+1 com a
   conta de destino, os `CHECK`s da V9 recusando SQL direto e a chave estrangeira `ON DELETE RESTRICT`.
 - `ContaIntegracaoTest`: CRUD de conta, a "Carteira" do cadastro, 400 de validação (inclusive saldo com mais de 2
-  casas), 409 ao excluir conta com transações, e a conta dentro da transação (resumida; criar, mudar de conta, conta inexistente).
+  casas), 409 ao excluir conta com transações, a conta dentro da transação (resumida; criar, mudar de conta, conta
+  inexistente) e o saldo inicial enviado **como texto** (`"-1500.00"`, como o front manda), aceito e ainda validado.
 - `SaldoContaIntegracaoTest`: saldo calculado. Conta sem transações (saldo = inicial), receita soma e despesa
   subtrai, transação no dia da `dataSaldoInicial` entra, a do dia anterior não entra e é sinalizada, a de hoje entra,
   a futura não entra e não é sinalizada, saldo negativo, centavos exatos (0,10 + 0,20 = 0,30), transação de outra
@@ -590,14 +593,37 @@ baixo da tela, com uma mensagem nossa (nunca o texto do servidor). Os outros err
 `aplicarErros` põe cada item de `campos` (400) embaixo do campo de mesmo nome no formulário, e a mensagem sem campo
 (409, 401 do login) aparece no topo.
 
+### Contas e categorias
+
+| Tela | O que tem |
+|---|---|
+| **Contas** (`/contas`) | Cartões em ordem alfabética (uma coluna no celular). Cada um mostra o tipo, o **saldo atual** calculado pela API (em vermelho se negativo; no cartão de crédito, com a legenda "fatura em aberto"), o saldo inicial com a data e, quando a API conta transações anteriores à data do saldo inicial, o aviso "N transações antes de … não entram no saldo". Não há total geral: o front não soma dinheiro (o saldo consolidado vem do resumo, no dashboard). |
+| **Nova conta / Editar conta** (`/contas/nova`, `/contas/:id/editar`) | Nome, tipo (os 5, inclusive cartão de crédito), saldo inicial e a data dele (começa com hoje, pelo fuso do aparelho). O valor é digitado **sempre sem sinal**: os teclados numéricos de celular nem sempre têm o "-". Ao lado, o seletor **Tenho / Devo** diz se ele é negativo. No cartão de crédito, o campo vira "Fatura em aberto" e o padrão é "Devo". |
+| **Categorias** (`/categorias`) | Lista em ordem alfabética, com a "Sem categoria" por último e sem ações. Cada uma tem o menu ⋮: Renomear (num diálogo), Arquivar/Desarquivar e Excluir. "Mostrar arquivadas" traz também as arquivadas, marcadas. |
+
+Excluir pede confirmação. Os conflitos da API viram explicações:
+
+- **Conta com transações (409):** contas não são arquivadas; o diálogo explica que é preciso apagar as transações
+  dela ou movê-las para outra conta.
+- **Categoria com transações (409):** o diálogo oferece o botão **Arquivar**, que arquiva na hora (ela continua nas
+  transações antigas e some das escolhas de transações novas).
+- **404** (apagada em outra aba): a lista se atualiza; no formulário da conta, aparece "Esta conta não existe mais".
+
 ### Formatação e dinheiro
 
 - Tudo em pt-BR: `{{ valor | currency }}` mostra `R$ 1.234,56` e `{{ data | date }}` mostra `15/06/2026`.
   Datas `AAAA-MM-DD` da API passam pelo `DatePipe`, nunca por `new Date('2026-06-15')`, que lê meia-noite em UTC e
   em Brasília mostraria o dia 14.
-- O front **não faz contas com dinheiro**: saldos e totais vêm prontos da API e só são formatados. Os campos de valor
-  dos formulários (a partir das telas de transações) serão texto, convertido para `"1234.56"` sem passar por número
-  de ponto flutuante e enviado como texto à API.
+- O front **não faz contas com dinheiro**: saldos e totais vêm prontos da API e só são formatados.
+- **Campo de dinheiro** (`compartilhado/dinheiro.directive.ts`, `<input matInput appDinheiro>`): o usuário digita
+  em pt-BR (`1.234,56`, com teclado numérico no celular); o formulário recebe o texto no formato da API (`"1234.56"`)
+  e ele vai **como texto** no JSON, sem passar por número de ponto flutuante (a conversão em `compartilhado/dinheiro.ts`
+  só mexe com texto). Aceita colar `R$ 1.234,56`. Recusa, com mensagem embaixo do campo: sinal de menos (o seletor
+  "Tenho / Devo" faz esse papel), mais de 2 casas, ponto nos centavos (`1.5` seria ambíguo) e mais de 13 dígitos
+  antes da vírgula. O sinal do "Devo" é posto por texto (`"-" + valor`), e zero nunca vira `-0.00`. O mesmo campo
+  servirá para o valor das transações.
+- "Hoje" no formulário é montado com o ano, o mês e o dia locais, nunca com `toISOString()` (que é UTC: às 22h em
+  Brasília já daria o dia seguinte).
 
 ### Testes do front
 
@@ -616,7 +642,12 @@ Brasília (`TZ=America/Sao_Paulo` nos scripts do `package.json`). Cobrem:
   com um só refresh, 401 atrasado, repetição com 401 sem laço, 401 do `/login` e do próprio `/refresh` sem renovação.
 - `guards.spec.ts`: o F5 numa rota protegida com cookie válido vai direto a ela (com a configuração real do app),
   login guardando a rota pedida, `?voltar=` só com caminhos do app.
-- `erros.spec.ts`, `locale.spec.ts` e as telas (`login`, `cadastro`, `casca`, `inicio`).
+- `dinheiro.spec.ts` e `dinheiro.directive.spec.ts`: conversões válidas e inválidas (milhar, centavos, `R$` colado,
+  sinal de menos, `-0,00`, 3 casas, 14 dígitos), "Tenho / Devo" sem `-0.00`, e o campo no formulário.
+- `datas.spec.ts`: "hoje" às 22h em Brasília continua sendo hoje.
+- As telas de contas (`lista-de-contas`, `formulario-de-conta`) e de categorias (`lista-de-categorias`), com os 400,
+  404 e 409 da API, os diálogos e o menu.
+- `erros.spec.ts`, `locale.spec.ts` e as telas do item 13 (`login`, `cadastro`, `casca`, `inicio`).
 
 No GitHub Actions, o job `front` roda o build de produção e os testes, e publica a cobertura como artefato
 `cobertura-front`.

@@ -2,7 +2,12 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { TelaVazia, corpoDeErro, providersDeTeste } from '../../../testes/apoio';
+import {
+  conferirRequisicoes,
+  corpoDeErro,
+  providersDeTeste,
+  TelaVazia,
+} from '../../../testes/apoio';
 import { enviar, preencher, texto } from '../../../testes/telas';
 import {
   AVISO_CADASTRO_FEITO,
@@ -27,7 +32,7 @@ describe('Cadastro', () => {
     await harness.navigateByUrl('/cadastro', Cadastro);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => conferirRequisicoes(http));
 
   async function preencherEEnviar(): Promise<void> {
     preencher(harness.fixture, 'username', 'ana');

@@ -5,14 +5,15 @@ import { filter } from 'rxjs';
 import { appConfig } from '../../app.config';
 import {
   AvisosFalsos,
-  NAO_AUTORIZADO,
-  TelaVazia,
-  URL_REFRESH,
+  conferirRequisicoes,
   corpoDeErro,
   esperarUmPouco,
   logar,
+  NAO_AUTORIZADO,
   providersDeTeste,
   respostaLogin,
+  TelaVazia,
+  URL_REFRESH,
 } from '../../../testes/apoio';
 import { AvisosService } from '../erros/avisos.service';
 import { AutenticacaoService } from './autenticacao.service';
@@ -73,7 +74,7 @@ describe('guards', () => {
     autenticacao = TestBed.inject(AutenticacaoService);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => conferirRequisicoes(http));
 
   // A navegação chama o guard depois de um passo assíncrono: espera o /refresh aparecer.
   function refreshPedido() {

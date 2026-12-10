@@ -1,0 +1,81 @@
+<div class="pagina-de-formulario">
+  <header class="cabecalho-da-pagina">
+    <h1>{{ id() === null ? 'Nova conta' : 'Editar conta' }}</h1>
+  </header>
+
+  @if (naoExiste()) {
+    <div class="estado-da-lista" role="alert">
+      <p>Esta conta não existe mais (pode ter sido excluída em outra aba).</p>
+      <a matButton="filled" routerLink="/contas">Voltar para Contas</a>
+    </div>
+  } @else if (carregando()) {
+    <mat-progress-bar mode="indeterminate" />
+  } @else if (falhouAoCarregar()) {
+    <div class="estado-da-lista" role="alert">
+      <p>Não foi possível carregar a conta.</p>
+      <button matButton="outlined" type="button" (click)="carregar()">Tentar de novo</button>
+    </div>
+  } @else {
+    @if (enviando()) {
+      <mat-progress-bar mode="indeterminate" />
+    }
+    @if (erro(); as texto) {
+      <p class="recado recado-de-erro" role="alert">{{ texto }}</p>
+    }
+
+    <form [formGroup]="formulario" (ngSubmit)="salvar()" novalidate>
+      <mat-form-field>
+        <mat-label>Nome</mat-label>
+        <input matInput formControlName="nome" maxlength="100" autocomplete="off" />
+        <mat-error>{{ mensagemDoCampo(formulario.controls.nome) }}</mat-error>
+      </mat-form-field>
+
+      <mat-form-field>
+        <mat-label>Tipo</mat-label>
+        <mat-select formControlName="tipo">
+          @for (tipo of tipos; track tipo.valor) {
+            <mat-option [value]="tipo.valor">{{ tipo.rotulo }}</mat-option>
+          }
+        </mat-select>
+        <mat-error>{{ mensagemDoCampo(formulario.controls.tipo) }}</mat-error>
+      </mat-form-field>
+
+      <div class="linha-do-saldo">
+        <mat-button-toggle-group
+          formControlName="devo"
+          aria-label="O saldo é positivo ou negativo"
+          class="seletor-do-sinal"
+        >
+          <mat-button-toggle [value]="false">Tenho</mat-button-toggle>
+          <mat-button-toggle [value]="true">Devo</mat-button-toggle>
+        </mat-button-toggle-group>
+
+        <mat-form-field class="campo-do-saldo">
+          <mat-label>{{ cartao() ? 'Fatura em aberto' : 'Saldo inicial' }}</mat-label>
+          <span matTextPrefix>R$&nbsp;</span>
+          <input matInput appDinheiro formControlName="saldoInicial" />
+          <mat-hint>
+            {{
+              cartao()
+                ? 'Quanto você deve no cartão na data abaixo (0 se não deve nada).'
+                : 'Use 0 se a conta começa zerada. "Devo" para saldo negativo.'
+            }}
+          </mat-hint>
+          <mat-error>{{ mensagemDoCampo(formulario.controls.saldoInicial) }}</mat-error>
+        </mat-form-field>
+      </div>
+
+      <mat-form-field>
+        <mat-label>Data do saldo inicial</mat-label>
+        <input matInput type="date" formControlName="dataSaldoInicial" />
+        <mat-hint>Transações antes desta data não entram no saldo.</mat-hint>
+        <mat-error>{{ mensagemDoCampo(formulario.controls.dataSaldoInicial) }}</mat-error>
+      </mat-form-field>
+
+      <div class="botoes-do-formulario">
+        <a matButton routerLink="/contas">Cancelar</a>
+        <button matButton="filled" type="submit" [disabled]="enviando()">Salvar</button>
+      </div>
+    </form>
+  }
+</div>
