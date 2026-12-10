@@ -36,3 +36,36 @@ jobs:
         with:
           name: relatorio-jacoco
           path: backend-financas/target/site/jacoco/  # relativo à raiz do repositório
+
+  # Front-end (Angular): build de produção e testes com cobertura. Roda em paralelo ao back.
+  front:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-financas
+
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      - name: Instalar o Node (versão do .nvmrc)
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend-financas/.nvmrc
+          cache: npm  # reaproveita o cache do npm entre execuções
+          cache-dependency-path: frontend-financas/package-lock.json
+
+      - name: Instalar as dependências (npm ci, exatamente as do package-lock.json)
+        run: npm ci
+
+      - name: Build de produção
+        run: npm run build
+
+      - name: Testes com cobertura (fuso de Brasília, ver package.json)
+        run: npm run test:ci
+
+      - name: Publicar o relatório de cobertura do front
+        uses: actions/upload-artifact@v7
+        with:
+          name: cobertura-front
+          path: frontend-financas/coverage/

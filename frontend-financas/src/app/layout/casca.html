@@ -1,0 +1,44 @@
+<mat-sidenav-container class="casca">
+  <mat-sidenav
+    #menu
+    class="menu-lateral"
+    [mode]="celular() ? 'over' : 'side'"
+    [opened]="!celular()"
+  >
+    <mat-nav-list>
+      <a
+        mat-list-item
+        routerLink="/"
+        routerLinkActive
+        #inicio="routerLinkActive"
+        [routerLinkActiveOptions]="{ exact: true }"
+        [activated]="inicio.isActive"
+        (click)="fecharNoCelular(menu)"
+      >
+        <mat-icon matListItemIcon svgIcon="inicio" />
+        <span matListItemTitle>Início</span>
+      </a>
+    </mat-nav-list>
+  </mat-sidenav>
+
+  <mat-sidenav-content>
+    <mat-toolbar class="barra-do-topo">
+      @if (celular()) {
+        <button matIconButton type="button" aria-label="Abrir o menu" (click)="menu.toggle()">
+          <mat-icon svgIcon="menu" />
+        </button>
+      }
+      <span class="nome-do-app">Finanças</span>
+      <span class="espaco"></span>
+      <span class="nome-do-usuario">{{ usuario()?.username }}</span>
+      <button matButton type="button" (click)="sair()" [disabled]="saindo()">
+        <mat-icon svgIcon="sair" />
+        Sair
+      </button>
+    </mat-toolbar>
+
+    <main class="conteudo">
+      <router-outlet />
+    </main>
+  </mat-sidenav-content>
+</mat-sidenav-container>
