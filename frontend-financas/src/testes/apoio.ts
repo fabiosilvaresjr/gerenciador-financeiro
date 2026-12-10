@@ -2,11 +2,14 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, EnvironmentProviders, Provider } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { Routes, provideRouter } from '@angular/router';
 import { INTERCEPTORS_HTTP } from '../app/app.config';
 import { AutenticacaoService } from '../app/core/autenticacao/autenticacao.service';
 import { RespostaLogin } from '../app/core/autenticacao/modelos';
 import { AvisosService } from '../app/core/erros/avisos.service';
+import { provideLocalePtBr } from '../app/core/locale';
 
 export const URL_REFRESH = '/api/auth/refresh';
 export const URL_LOGIN = '/api/auth/login';
@@ -44,6 +47,10 @@ export class AvisosFalsos {
   erro(texto: string): void {
     this.mensagens.push(texto);
   }
+  readonly informacoes: string[] = [];
+  info(texto: string): void {
+    this.informacoes.push(texto);
+  }
 }
 
 @Component({ template: '' })
@@ -56,7 +63,10 @@ export const ROTAS_DE_TESTE: Routes = [
   { path: '', component: TelaVazia },
 ];
 
-/** HttpClient com os interceptors do app (a mesma lista, na mesma ordem) e a API simulada. */
+/**
+ * HttpClient com os interceptors do app (a mesma lista, na mesma ordem) e a API simulada, pt-BR e
+ * Material sem animações.
+ */
 export function providersDeTeste(
   rotas: Routes = ROTAS_DE_TESTE,
 ): (Provider | EnvironmentProviders)[] {
@@ -65,7 +75,23 @@ export function providersDeTeste(
     provideHttpClient(withInterceptors(INTERCEPTORS_HTTP)),
     provideHttpClientTesting(),
     { provide: AvisosService, useClass: AvisosFalsos },
+    provideLocalePtBr(),
+    // Sem animações do Material: no jsdom elas nunca terminam, e um diálogo nunca fecharia.
+    { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
   ];
+}
+
+/**
+ * Para o afterEach: confere que nenhuma requisição ficou sem resposta e SEMPRE reinicia o TestBed.
+ * Sem o reinício, quando a conferência falha (um teste quebrado deixou uma requisição aberta), o
+ * Vitest pula a limpeza do Angular, e todos os testes seguintes do arquivo falham também.
+ */
+export function conferirRequisicoes(http: HttpTestingController): void {
+  try {
+    http.verify();
+  } finally {
+    TestBed.resetTestingModule();
+  }
 }
 
 /** Faz o login pela API simulada, deixando a sessão aberta com o token dado. */

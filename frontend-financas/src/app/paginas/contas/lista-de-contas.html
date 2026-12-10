@@ -1,0 +1,61 @@
+<header class="cabecalho-da-pagina">
+  <h1>Contas</h1>
+  <a matButton="filled" routerLink="/contas/nova">Nova conta</a>
+</header>
+
+@if (carregando()) {
+  <mat-progress-bar mode="indeterminate" />
+} @else if (falhou()) {
+  <div class="estado-da-lista" role="alert">
+    <p>Não foi possível carregar as contas.</p>
+    <button matButton="outlined" type="button" (click)="carregar()">Tentar de novo</button>
+  </div>
+} @else if (contasEmOrdem().length === 0) {
+  <div class="estado-da-lista">
+    <p>Nenhuma conta ainda.</p>
+    <a matButton="filled" routerLink="/contas/nova">Criar a primeira conta</a>
+  </div>
+} @else {
+  <ul class="grade-de-contas">
+    @for (conta of contasEmOrdem(); track conta.id) {
+      <li>
+        <mat-card appearance="outlined" class="cartao-de-conta">
+          <mat-card-header>
+            <mat-card-title class="nome-da-conta">{{ conta.nome }}</mat-card-title>
+            <mat-card-subtitle class="tipo-da-conta">{{
+              rotuloDoTipo(conta.tipo)
+            }}</mat-card-subtitle>
+          </mat-card-header>
+
+          <mat-card-content>
+            <p class="saldo-atual" [class.saldo-negativo]="conta.saldoAtual < 0">
+              {{ conta.saldoAtual | currency }}
+            </p>
+            @if (conta.tipo === 'CARTAO_CREDITO' && conta.saldoAtual < 0) {
+              <p class="legenda-do-saldo">fatura em aberto</p>
+            }
+            <p class="saldo-inicial">
+              Saldo inicial de {{ conta.saldoInicial | currency }} em
+              {{ conta.dataSaldoInicial | date }}
+            </p>
+            @if (conta.transacoesForaDoSaldo > 0) {
+              <p class="aviso-fora-do-saldo" role="note">
+                ⚠ {{ conta.transacoesForaDoSaldo }}
+                {{ conta.transacoesForaDoSaldo === 1 ? 'transação' : 'transações' }} antes de
+                {{ conta.dataSaldoInicial | date }}
+                {{ conta.transacoesForaDoSaldo === 1 ? 'não entra' : 'não entram' }} no saldo.
+                Corrija a data {{ conta.transacoesForaDoSaldo === 1 ? 'dela' : 'delas' }} ou a data
+                do saldo inicial.
+              </p>
+            }
+          </mat-card-content>
+
+          <mat-card-actions align="end">
+            <a matButton [routerLink]="['/contas', conta.id, 'editar']">Editar</a>
+            <button matButton type="button" (click)="excluir(conta)">Excluir</button>
+          </mat-card-actions>
+        </mat-card>
+      </li>
+    }
+  </ul>
+}

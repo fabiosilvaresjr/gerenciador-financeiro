@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.math.BigDecimal;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
@@ -176,6 +178,37 @@ class ContaIntegracaoTest extends IntegracaoTestBase {
                         .content(contaJson("Nubank", "CORRENTE", "10.555", "2026-11-01")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.campos[*].campo", hasItem("saldoInicial")));
+    }
+
+    @Test
+    void saldoInicialEnviadoComoTextoEAceito() throws Exception {
+        // O front manda o dinheiro como texto ("-1500.00"), sem passar por número de ponto
+        // flutuante. Se a configuração do Jackson mudar e deixar de aceitar, este teste avisa.
+        MvcResult resultado = mockMvc.perform(post("/api/contas")
+                        .header("Authorization", auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(contaJson("Nubank", "CARTAO_CREDITO", "\"-1500.00\"", "2026-11-01")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.saldoInicial").value(-1500.00))
+                .andReturn();
+
+        Long id = lerId(resultado);
+        BigDecimal gravado = jdbcTemplate.queryForObject(
+                "SELECT saldo_inicial FROM conta WHERE id = ?", BigDecimal.class, id);
+        assertThat(gravado).isEqualByComparingTo("-1500.00");
+    }
+
+    @Test
+    void saldoInicialEmTextoContinuaValidado() throws Exception {
+        // Texto com 3 casas cai no @Digits; vírgula decimal não é número para o Jackson.
+        for (String saldo : new String[] {"\"1.239\"", "\"1,50\"", "\"abc\""}) {
+            mockMvc.perform(post("/api/contas")
+                            .header("Authorization", auth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(contaJson("Nubank", "CORRENTE", saldo, "2026-11-01")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.campos[*].campo", hasItem("saldoInicial")));
+        }
     }
 
     // ---------- Conta na transação ----------

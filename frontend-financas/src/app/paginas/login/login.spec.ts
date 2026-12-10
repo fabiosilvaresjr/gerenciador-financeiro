@@ -3,12 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { Router, Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import {
-  NAO_AUTORIZADO,
-  TelaVazia,
-  URL_LOGIN,
+  conferirRequisicoes,
   corpoDeErro,
+  NAO_AUTORIZADO,
   providersDeTeste,
   respostaLogin,
+  TelaVazia,
+  URL_LOGIN,
 } from '../../../testes/apoio';
 import { enviar, preencher, texto } from '../../../testes/telas';
 import {
@@ -32,7 +33,7 @@ describe('Login', () => {
     harness = await RouterTestingHarness.create();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => conferirRequisicoes(http));
 
   it('entra e volta para a rota pedida antes do login', async () => {
     await harness.navigateByUrl('/login?voltar=%2Fcontas', Login);

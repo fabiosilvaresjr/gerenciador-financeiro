@@ -3,15 +3,15 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import {
   AvisosFalsos,
+  conferirRequisicoes,
+  corpoDeErro,
+  logar,
   NAO_AUTORIZADO,
+  providersDeTeste,
+  respostaLogin,
   URL_LOGIN,
   URL_LOGOUT,
   URL_REFRESH,
-  corpoDeErro,
-  esperarUmPouco,
-  logar,
-  providersDeTeste,
-  respostaLogin,
 } from '../../../testes/apoio';
 import { AvisosService } from '../erros/avisos.service';
 import { ErroApi, MENSAGEM_SEM_CONEXAO } from '../erros/erro-api';
@@ -38,7 +38,7 @@ describe('AutenticacaoService', () => {
     avisos = TestBed.inject(AvisosService) as unknown as AvisosFalsos;
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => conferirRequisicoes(http));
 
   describe('ao abrir a página (restaurarSessao)', () => {
     it('com cookie válido: chama o /refresh sem corpo, com X-Financas, e abre a sessão', async () => {
@@ -187,7 +187,8 @@ describe('AutenticacaoService', () => {
       const requisicao = http.expectOne(URL_LOGOUT);
       expect(requisicao.request.headers.get(CABECALHO_FINANCAS)).toBe('1');
       requisicao.flush(null, { status: 204, statusText: 'No Content' });
-      await esperarUmPouco();
+      // A mensagem entre abas chega depois; espera por ela (um tempo fixo falhava com a CPU ocupada).
+      await vi.waitFor(() => expect(recebidas).toEqual(['saiu']));
 
       expect(autenticacao.token()).toBeNull();
       expect(autenticacao.estado()).toBe('anonimo');
@@ -219,7 +220,7 @@ describe('AutenticacaoService', () => {
     const outraAba = new BroadcastChannel('financas-sessao');
 
     outraAba.postMessage('saiu');
-    await esperarUmPouco();
+    await vi.waitFor(() => expect(autenticacao.token()).toBeNull());
     outraAba.close();
 
     expect(autenticacao.token()).toBeNull();

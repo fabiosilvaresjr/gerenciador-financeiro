@@ -12,6 +12,9 @@ export function mensagemDoCampo(controle: AbstractControl): string | null {
   if (erros['api']) {
     return erros['api'];
   }
+  if (erros['dinheiro']) {
+    return erros['dinheiro'];
+  }
   if (erros['required']) {
     return 'Campo obrigatório.';
   }

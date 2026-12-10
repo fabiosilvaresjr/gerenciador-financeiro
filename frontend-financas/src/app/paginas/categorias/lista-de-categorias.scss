@@ -1,0 +1,48 @@
+.mostrar-arquivadas {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.lista-de-categorias {
+  max-width: 640px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.categoria {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.texto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 0;
+}
+
+.nome-da-categoria {
+  font: var(--mat-sys-body-large);
+}
+
+.arquivada .nome-da-categoria {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.etiqueta {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--mat-sys-surface-container-highest);
+  font: var(--mat-sys-label-small);
+}
+
+.dica {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}

@@ -3,13 +3,14 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import {
-  NAO_AUTORIZADO,
-  URL_LOGIN,
-  URL_REFRESH,
+  conferirRequisicoes,
   corpoDeErro,
   logar,
+  NAO_AUTORIZADO,
   providersDeTeste,
   respostaLogin,
+  URL_LOGIN,
+  URL_REFRESH,
 } from '../../../testes/apoio';
 import { ErroApi } from '../erros/erro-api';
 import { AVISO_SESSAO_EXPIRADA, AutenticacaoService } from './autenticacao.service';
@@ -28,7 +29,7 @@ describe('autenticacaoInterceptor', () => {
     roteador = TestBed.inject(Router);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => conferirRequisicoes(http));
 
   function autorizacao(url: string): string | null {
     return http.expectOne(url).request.headers.get('Authorization');
