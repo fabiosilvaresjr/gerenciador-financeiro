@@ -1,0 +1,35 @@
+// Despesa | Receita | Transferência: ocupa a largura toda, com botões do mesmo tamanho (fáceis de
+// acertar com o dedo).
+.seletor-do-tipo {
+  display: flex;
+  width: 100%;
+
+  mat-button-toggle {
+    flex: 1;
+  }
+}
+
+.dica-do-tipo {
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.aviso-fora-do-saldo {
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+  font: var(--mat-sys-body-small);
+}
+
+// Logo embaixo do campo de data, a que ele se refere.
+.aviso-da-data {
+  margin-top: -8px;
+}
+
+.espaco {
+  flex: 1;
+}
+
+.botao-excluir {
+  color: var(--mat-sys-error);
+}

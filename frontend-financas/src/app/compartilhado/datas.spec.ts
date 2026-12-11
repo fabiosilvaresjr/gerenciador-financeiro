@@ -1,4 +1,4 @@
-import { hojeLocal } from './datas';
+import { diaAnterior, hojeLocal } from './datas';
 
 describe('hojeLocal', () => {
   afterEach(() => vi.useRealTimers());
@@ -18,5 +18,17 @@ describe('hojeLocal', () => {
 
   it('completa mês e dia com zero', () => {
     expect(hojeLocal(new Date(2026, 0, 5, 12))).toBe('2026-01-05');
+  });
+});
+
+describe('diaAnterior', () => {
+  it.each([
+    ['2026-06-15', '2026-06-14'],
+    ['2026-03-01', '2026-02-28'],
+    ['2024-03-01', '2024-02-29'], // ano bissexto
+    ['2026-01-01', '2025-12-31'], // virada do ano
+    ['2026-05-01', '2026-04-30'],
+  ])('%s → %s', (data, esperado) => {
+    expect(diaAnterior(data)).toBe(esperado);
   });
 });

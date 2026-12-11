@@ -5,6 +5,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { finalize } from 'rxjs';
 import { confirmar } from '../../compartilhado/dialogo-de-confirmacao';
 import { compararNomes } from '../../compartilhado/ordenacao';
 import { AvisosService } from '../../core/erros/avisos.service';
@@ -40,6 +41,9 @@ export class ListaDeCategorias implements OnInit {
   protected readonly mostrarArquivadas = signal(false);
   protected readonly carregando = signal(true);
   protected readonly falhou = signal(false);
+  // Categorias com uma ação em andamento (arquivar, desarquivar, excluir): as ações dela ficam
+  // desabilitadas, e um segundo toque não manda outra requisição.
+  private readonly ocupadas = signal<ReadonlySet<number>>(new Set());
 
   // A API não ordena. Ordem alfabética em português, com a "Sem categoria" por último.
   protected readonly categoriasEmOrdem = computed(() =>
@@ -99,39 +103,67 @@ export class ListaDeCategorias implements OnInit {
       });
   }
 
+  protected ocupada(id: number): boolean {
+    return this.ocupadas().has(id);
+  }
+
   protected arquivar(categoria: Categoria): void {
-    this.categoriasService.arquivar(categoria.id).subscribe({
-      next: (arquivada) => {
-        if (this.mostrarArquivadas()) {
-          this.substituir(arquivada);
-        } else {
-          this.remover(categoria.id);
-        }
-        this.avisos.info('Categoria arquivada');
-      },
-      error: (erro: unknown) => this.tratarErro(erro),
-    });
+    if (this.ocupada(categoria.id)) {
+      return;
+    }
+    this.marcar(categoria.id, true);
+    this.categoriasService
+      .arquivar(categoria.id)
+      .pipe(finalize(() => this.marcar(categoria.id, false)))
+      .subscribe({
+        next: (arquivada) => {
+          if (this.mostrarArquivadas()) {
+            this.substituir(arquivada);
+          } else {
+            this.remover(categoria.id);
+          }
+          this.avisos.info('Categoria arquivada');
+        },
+        error: (erro: unknown) => this.tratarErro(erro),
+      });
   }
 
   protected desarquivar(categoria: Categoria): void {
-    this.categoriasService.desarquivar(categoria.id).subscribe({
-      next: (ativa) => {
-        this.substituir(ativa);
-        this.avisos.info('Categoria desarquivada');
-      },
-      error: (erro: unknown) => this.tratarErro(erro),
-    });
+    if (this.ocupada(categoria.id)) {
+      return;
+    }
+    this.marcar(categoria.id, true);
+    this.categoriasService
+      .desarquivar(categoria.id)
+      .pipe(finalize(() => this.marcar(categoria.id, false)))
+      .subscribe({
+        next: (ativa) => {
+          this.substituir(ativa);
+          this.avisos.info('Categoria desarquivada');
+        },
+        error: (erro: unknown) => this.tratarErro(erro),
+      });
   }
 
   protected excluir(categoria: Categoria): void {
+    if (this.ocupada(categoria.id)) {
+      return;
+    }
+    this.marcar(categoria.id, true);
     confirmar(this.dialogo, {
       titulo: 'Excluir categoria',
       mensagem: `Excluir a categoria "${categoria.nome}"?`,
       confirmar: 'Excluir',
       cancelar: 'Cancelar',
     }).subscribe((confirmou) => {
-      if (confirmou) {
-        this.categoriasService.excluir(categoria.id).subscribe({
+      if (!confirmou) {
+        this.marcar(categoria.id, false);
+        return;
+      }
+      this.categoriasService
+        .excluir(categoria.id)
+        .pipe(finalize(() => this.marcar(categoria.id, false)))
+        .subscribe({
           next: () => {
             this.remover(categoria.id);
             this.avisos.info('Categoria excluída');
@@ -144,7 +176,18 @@ export class ListaDeCategorias implements OnInit {
             }
           },
         });
+    });
+  }
+
+  private marcar(id: number, ocupada: boolean): void {
+    this.ocupadas.update((atuais) => {
+      const novas = new Set(atuais);
+      if (ocupada) {
+        novas.add(id);
+      } else {
+        novas.delete(id);
       }
+      return novas;
     });
   }
 

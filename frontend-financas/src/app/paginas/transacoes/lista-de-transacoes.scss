@@ -1,0 +1,215 @@
+// Alturas usadas pelas partes que ficam paradas no topo ao rolar a lista.
+:host {
+  --altura-da-barra: 64px; // a barra do topo da casca (mat-toolbar)
+  --altura-do-mes: 48px;
+
+  display: block;
+  // Espaço no fim para o botão flutuante não cobrir o valor da última transação, mais a área
+  // segura do iPhone (a barra de gestos embaixo).
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 599.98px) {
+  :host {
+    --altura-da-barra: 56px;
+  }
+}
+
+// O mês fica parado embaixo da barra do topo ao rolar.
+.navegacao-do-mes {
+  position: sticky;
+  top: var(--altura-da-barra);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--altura-do-mes);
+  background: var(--mat-sys-surface);
+}
+
+.nome-do-mes {
+  margin: 0;
+  min-width: 10ch;
+  text-align: center;
+  font: var(--mat-sys-title-medium);
+}
+
+.nome-do-mes::first-letter {
+  text-transform: uppercase;
+}
+
+.ir-ao-mes-atual {
+  margin-left: auto;
+}
+
+.faixa-do-periodo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+
+  p {
+    margin: 0;
+    flex: 1 1 240px;
+  }
+}
+
+// Dois filtros lado a lado; em telas bem estreitas, um embaixo do outro.
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 12px 0;
+
+  mat-form-field {
+    flex: 1 1 150px;
+  }
+}
+
+// Receitas | Despesas | Resultado em três colunas, compactas no celular.
+.totais {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--mat-sys-surface-container);
+
+  .legenda-dos-totais {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
+
+.total {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rotulo-do-total {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-medium);
+}
+
+.valor-do-total {
+  overflow-wrap: anywhere;
+  font: var(--mat-sys-title-small);
+}
+
+.legenda-dos-totais {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 4px 0 0;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.entrada {
+  color: var(--cor-de-entrada);
+}
+
+.saida {
+  color: var(--mat-sys-error);
+}
+
+.lista-de-transacoes {
+  margin-top: 8px;
+  max-width: 760px;
+}
+
+// O dia fica parado embaixo do mês enquanto as transações dele passam.
+.cabecalho-do-dia {
+  position: sticky;
+  top: calc(var(--altura-da-barra) + var(--altura-do-mes));
+  margin: 0;
+  padding: 12px 0 4px;
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-large);
+}
+
+.cabecalho-do-dia::first-letter {
+  text-transform: uppercase;
+}
+
+.dia ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// A linha inteira é o link para editar: alvo grande para o dedo.
+.transacao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  color: inherit;
+  text-decoration: none;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--mat-sys-surface-container-low);
+  }
+}
+
+.texto-da-transacao {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.descricao {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detalhe,
+.fora-do-saldo {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.fora-do-saldo {
+  color: var(--mat-sys-on-tertiary-container);
+}
+
+.valor {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font: var(--mat-sys-title-small);
+}
+
+// No computador, "Nova transação" fica no cabeçalho; no celular, no botão flutuante.
+.botao-flutuante {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 3;
+}
+
+@media (min-width: 960px) {
+  .botao-flutuante {
+    display: none;
+  }
+
+  :host {
+    padding-bottom: 0;
+  }
+}
+
+@media (max-width: 959.98px) {
+  .botao-nova-no-cabecalho {
+    display: none;
+  }
+}

@@ -1,5 +1,8 @@
+// A altura da parte visível da tela: no celular, o dvh acompanha a barra de endereço do navegador,
+// que aparece e some (com vh, o fim da tela ficaria escondido atrás dela).
 .casca {
   height: 100%;
+  height: 100dvh;
 }
 
 .menu-lateral {
@@ -29,8 +32,10 @@
 }
 
 // Conteúdo com margem menor no celular e largura limitada no computador.
+// Nas laterais, também a área segura do iPhone deitado (o recorte da câmera).
 .conteudo {
-  padding: 16px;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px
+    max(16px, env(safe-area-inset-left, 0px));
   max-width: 1100px;
 }
 

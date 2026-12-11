@@ -46,13 +46,21 @@
                 {{ conta.transacoesForaDoSaldo === 1 ? 'não entra' : 'não entram' }} no saldo.
                 Corrija a data {{ conta.transacoesForaDoSaldo === 1 ? 'dela' : 'delas' }} ou a data
                 do saldo inicial.
+                <a
+                  class="ver-transacoes"
+                  routerLink="/transacoes"
+                  [queryParams]="transacoesForaDoSaldo(conta)"
+                  >Ver {{ conta.transacoesForaDoSaldo === 1 ? 'a transação' : 'as transações' }}</a
+                >
               </p>
             }
           </mat-card-content>
 
           <mat-card-actions align="end">
             <a matButton [routerLink]="['/contas', conta.id, 'editar']">Editar</a>
-            <button matButton type="button" (click)="excluir(conta)">Excluir</button>
+            <button matButton type="button" [disabled]="ocupada(conta.id)" (click)="excluir(conta)">
+              Excluir
+            </button>
           </mat-card-actions>
         </mat-card>
       </li>

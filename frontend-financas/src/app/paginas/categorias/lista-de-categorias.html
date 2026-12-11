@@ -38,6 +38,7 @@
             type="button"
             class="acoes"
             [matMenuTriggerFor]="menu"
+            [disabled]="ocupada(categoria.id)"
             [attr.aria-label]="'Ações da categoria ' + categoria.nome"
           >
             <mat-icon svgIcon="mais" />

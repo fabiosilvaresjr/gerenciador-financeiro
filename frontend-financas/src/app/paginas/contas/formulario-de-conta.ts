@@ -3,11 +3,18 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
+import {
+  avisarAoFecharAPagina,
+  confirmarDescarte,
+} from '../../compartilhado/alteracoes-nao-salvas';
+import { ComAlteracoesNaoSalvas } from '../../compartilhado/alteracoes-nao-salvas.guard';
 import { hojeLocal } from '../../compartilhado/datas';
 import { DinheiroDirective } from '../../compartilhado/dinheiro.directive';
 import { comSinal, separarSinal } from '../../compartilhado/dinheiro';
@@ -37,12 +44,14 @@ import { Conta, ContasService, TIPOS_DE_CONTA, TipoConta } from '../../dados/con
     MatSelectModule,
   ],
   templateUrl: './formulario-de-conta.html',
+  host: { '(window:beforeunload)': 'aoFecharAPagina($event)' },
 })
-export class FormularioDeConta implements OnInit {
+export class FormularioDeConta implements OnInit, ComAlteracoesNaoSalvas {
   private readonly contasService = inject(ContasService);
   private readonly avisos = inject(AvisosService);
   private readonly roteador = inject(Router);
   private readonly rota = inject(ActivatedRoute);
+  private readonly dialogo = inject(MatDialog);
 
   protected readonly tipos = TIPOS_DE_CONTA;
   protected readonly mensagemDoCampo = mensagemDoCampo;
@@ -54,6 +63,8 @@ export class FormularioDeConta implements OnInit {
   protected readonly naoExiste = signal(false);
   protected readonly enviando = signal(false);
   protected readonly erro = signal<string | null>(null);
+  // Depois de salvar, a saída da tela não pergunta nada.
+  private salva = false;
 
   // Os nomes dos controles são os do ContaRequestDTO (os erros 400 da API caem no campo certo),
   // mais o "devo", que só existe na tela.
@@ -96,6 +107,18 @@ export class FormularioDeConta implements OnInit {
     this.carregar();
   }
 
+  temAlteracoesNaoSalvas(): boolean {
+    return this.formulario.dirty && !this.salva && !this.naoExiste();
+  }
+
+  confirmarSaida(): Observable<boolean> {
+    return confirmarDescarte(this.dialogo);
+  }
+
+  protected aoFecharAPagina(evento: BeforeUnloadEvent): void {
+    avisarAoFecharAPagina(evento, this);
+  }
+
   protected carregar(): void {
     const id = this.id();
     if (id === null) {
@@ -136,6 +159,10 @@ export class FormularioDeConta implements OnInit {
   }
 
   protected salvar(): void {
+    // Toque duplo: o segundo toque chega antes de a tela desabilitar o botão.
+    if (this.enviando()) {
+      return;
+    }
     if (this.formulario.invalid) {
       this.formulario.markAllAsTouched();
       return;
@@ -156,6 +183,7 @@ export class FormularioDeConta implements OnInit {
     this.erro.set(null);
     pedido.subscribe({
       next: () => {
+        this.salva = true;
         this.avisos.info('Conta salva');
         void this.roteador.navigateByUrl('/contas');
       },

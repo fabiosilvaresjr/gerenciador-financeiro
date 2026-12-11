@@ -39,12 +39,13 @@ describe('Casca', () => {
     expect(texto(harness.fixture, '.nome-do-usuario')).toBe('ana');
   });
 
-  it('o menu leva a Início, Contas e Categorias', () => {
+  it('o menu leva a Início, Transações, Contas e Categorias', () => {
     const links = Array.from(
       harness.fixture.nativeElement.querySelectorAll('mat-sidenav a'),
     ) as HTMLAnchorElement[];
     expect(links.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
       ['Início', '/'],
+      ['Transações', '/transacoes'],
       ['Contas', '/contas'],
       ['Categorias', '/categorias'],
     ]);

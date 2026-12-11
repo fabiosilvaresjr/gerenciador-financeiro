@@ -4,7 +4,9 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { RouterLink } from '@angular/router';
+import { Params, RouterLink } from '@angular/router';
+import { finalize } from 'rxjs';
+import { diaAnterior } from '../../compartilhado/datas';
 import { confirmar } from '../../compartilhado/dialogo-de-confirmacao';
 import { compararNomes } from '../../compartilhado/ordenacao';
 import { AvisosService } from '../../core/erros/avisos.service';
@@ -37,6 +39,9 @@ export class ListaDeContas implements OnInit {
   protected readonly carregando = signal(true);
   protected readonly falhou = signal(false);
   protected readonly rotuloDoTipo = rotuloDoTipo;
+  // Contas com uma exclusão em andamento (do toque em Excluir até a resposta da API): o botão
+  // fica desabilitado, e um segundo toque não abre outro diálogo nem manda outro DELETE.
+  private readonly ocupadas = signal<ReadonlySet<number>>(new Set());
 
   // A API não ordena: a ordem alfabética (em português) é feita aqui.
   protected readonly contasEmOrdem = computed(() =>
@@ -63,22 +68,52 @@ export class ListaDeContas implements OnInit {
     });
   }
 
+  /** O link do aviso "fora do saldo": as transações da conta até o dia anterior ao saldo inicial. */
+  protected transacoesForaDoSaldo(conta: Conta): Params {
+    return { contaId: conta.id, ate: diaAnterior(conta.dataSaldoInicial) };
+  }
+
+  protected ocupada(id: number): boolean {
+    return this.ocupadas().has(id);
+  }
+
   protected excluir(conta: Conta): void {
+    if (this.ocupada(conta.id)) {
+      return;
+    }
+    this.marcar(conta.id, true);
     confirmar(this.dialogo, {
       titulo: 'Excluir conta',
       mensagem: `Excluir a conta "${conta.nome}"?`,
       confirmar: 'Excluir',
       cancelar: 'Cancelar',
     }).subscribe((confirmou) => {
-      if (confirmou) {
-        this.contasService.excluir(conta.id).subscribe({
+      if (!confirmou) {
+        this.marcar(conta.id, false);
+        return;
+      }
+      this.contasService
+        .excluir(conta.id)
+        .pipe(finalize(() => this.marcar(conta.id, false)))
+        .subscribe({
           next: () => {
             this.contas.update((contas) => contas.filter((c) => c.id !== conta.id));
             this.avisos.info('Conta excluída');
           },
           error: (erro: unknown) => this.tratarErroAoExcluir(erro),
         });
+    });
+  }
+
+  private marcar(id: number, ocupada: boolean): void {
+    this.ocupadas.update((atuais) => {
+      const novas = new Set(atuais);
+      if (ocupada) {
+        novas.add(id);
+      } else {
+        novas.delete(id);
       }
+      return novas;
     });
   }
 

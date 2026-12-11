@@ -1,0 +1,182 @@
+<header class="cabecalho-da-pagina">
+  <h1>Transações</h1>
+  <a
+    matButton="filled"
+    class="botao-nova-no-cabecalho"
+    routerLink="/transacoes/nova"
+    [queryParams]="parametrosDaLista()"
+    >Nova transação</a
+  >
+</header>
+
+@if (periodo()) {
+  <div class="faixa-do-periodo" role="status">
+    <p>
+      Transações até {{ filtro().ate | date }}
+      @if (nomeDaConta(filtro().contaId); as nome) {
+        (antes do saldo inicial da conta {{ nome }})
+      }
+    </p>
+    <button matButton="outlined" type="button" (click)="irParaOMesAtual()">Ver o mês atual</button>
+  </div>
+} @else {
+  <nav class="navegacao-do-mes" aria-label="Mês">
+    <button matIconButton type="button" aria-label="Mês anterior" (click)="mesAnterior()">
+      <mat-icon svgIcon="anterior" />
+    </button>
+    <h2 class="nome-do-mes">{{ filtro().mes + '-01' | date: "MMMM 'de' y" }}</h2>
+    <button matIconButton type="button" aria-label="Próximo mês" (click)="proximoMes()">
+      <mat-icon svgIcon="proximo" />
+    </button>
+    @if (!noMesAtual()) {
+      <button matButton type="button" class="ir-ao-mes-atual" (click)="irParaOMesAtual()">
+        Mês atual
+      </button>
+    }
+  </nav>
+}
+
+<form [formGroup]="filtros" class="filtros">
+  <mat-form-field floatLabel="always" subscriptSizing="dynamic">
+    <mat-label>Conta</mat-label>
+    <mat-select formControlName="contaId" [canSelectNullableOptions]="true">
+      <mat-option [value]="null">Todas</mat-option>
+      @for (conta of contasEmOrdem(); track conta.id) {
+        <mat-option [value]="conta.id">{{ conta.nome }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+  <mat-form-field floatLabel="always" subscriptSizing="dynamic">
+    <mat-label>Categoria</mat-label>
+    <mat-select formControlName="categoriaId" [canSelectNullableOptions]="true">
+      <mat-option [value]="null">Todas</mat-option>
+      @for (categoria of categoriasEmOrdem(); track categoria.id) {
+        <mat-option [value]="categoria.id">
+          {{ categoria.nome }}{{ categoria.arquivada ? ' (arquivada)' : '' }}
+        </mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+</form>
+
+@if (!periodo()) {
+  <section class="totais" aria-label="Totais do mês">
+    @if (resumo(); as r) {
+      <div class="total">
+        <span class="rotulo-do-total">Receitas</span>
+        <span class="valor-do-total entrada">{{ r.totalReceitas | currency }}</span>
+      </div>
+      <div class="total">
+        <span class="rotulo-do-total">Despesas</span>
+        <span class="valor-do-total saida">{{ r.totalDespesas | currency }}</span>
+      </div>
+      <div class="total">
+        <span class="rotulo-do-total">Resultado</span>
+        <span class="valor-do-total resultado" [class.saida]="r.resultado < 0">{{
+          r.resultado | currency
+        }}</span>
+      </div>
+    } @else if (resumoFalhou()) {
+      <p class="legenda-dos-totais">Não foi possível carregar os totais do mês.</p>
+    } @else {
+      <p class="legenda-dos-totais">Carregando os totais…</p>
+    }
+  </section>
+  @if (resumo() && (filtro().categoriaId !== null || filtro().contaId !== null)) {
+    <p class="legenda-dos-totais">
+      @if (filtro().categoriaId !== null) {
+        <span class="legenda-categoria">Totais do mês, todas as categorias.</span>
+      }
+      @if (filtro().contaId !== null) {
+        <span class="legenda-transferencias">Transferências não entram nos totais.</span>
+      }
+    </p>
+  }
+}
+
+@switch (estado()) {
+  @case ('carregando') {
+    <mat-progress-bar mode="indeterminate" />
+  }
+  @case ('falhou') {
+    <div class="estado-da-lista" role="alert">
+      <p>Não foi possível carregar as transações.</p>
+      <button matButton="outlined" type="button" (click)="tentarDeNovo()">Tentar de novo</button>
+    </div>
+  }
+  @case ('filtro-inexistente') {
+    <div class="estado-da-lista" role="alert">
+      <p>A conta ou a categoria deste filtro não existe mais.</p>
+      <button matButton="outlined" type="button" (click)="limparFiltros()">Limpar filtros</button>
+    </div>
+  }
+  @default {
+    @if (grupos().length === 0) {
+      <div class="estado-da-lista">
+        @if (periodo()) {
+          <p>Nenhuma transação até {{ filtro().ate | date }}.</p>
+        } @else {
+          <p>Nenhuma transação em {{ filtro().mes + '-01' | date: "MMMM 'de' y" }}.</p>
+        }
+      </div>
+    } @else {
+      <div class="lista-de-transacoes">
+        @for (grupo of grupos(); track grupo.data) {
+          <section class="dia">
+            <h3 class="cabecalho-do-dia">{{ rotuloDoDia(grupo.data) }}</h3>
+            <ul>
+              @for (transacao of grupo.transacoes; track transacao.id) {
+                <li>
+                  <a
+                    class="transacao"
+                    [routerLink]="['/transacoes', transacao.id, 'editar']"
+                    [queryParams]="parametrosDaLista()"
+                  >
+                    <span class="texto-da-transacao">
+                      <span class="descricao">{{ transacao.descricao }}</span>
+                      <span class="detalhe">
+                        @if (transacao.tipo === 'TRANSFERENCIA') {
+                          ⇄ {{ transacao.conta.nome }} → {{ transacao.contaDestino?.nome }}
+                        } @else {
+                          {{ transacao.categoria?.nome }} · {{ transacao.conta.nome }}
+                        }
+                      </span>
+                      @if (transacao.foraDoSaldo) {
+                        <span class="fora-do-saldo">
+                          ⚠
+                          {{
+                            transacao.tipo === 'TRANSFERENCIA'
+                              ? 'fora do saldo de uma das contas'
+                              : 'fora do saldo'
+                          }}
+                          (data anterior ao saldo inicial)
+                        </span>
+                      }
+                    </span>
+                    <span
+                      class="valor"
+                      [class.entrada]="sinal(transacao) === '+'"
+                      [class.saida]="sinal(transacao) === '−'"
+                      >{{ sinal(transacao) }} {{ transacao.valor | currency }}</span
+                    >
+                  </a>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      </div>
+    }
+  }
+}
+
+<!-- No celular, o "Nova transação" vira um botão redondo no canto, ao alcance do polegar. -->
+<a
+  matFab
+  class="botao-flutuante"
+  routerLink="/transacoes/nova"
+  [queryParams]="parametrosDaLista()"
+  aria-label="Nova transação"
+>
+  <mat-icon svgIcon="adicionar" />
+</a>
