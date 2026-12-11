@@ -156,6 +156,23 @@ describe('ListaDeCategorias', () => {
       expect(avisos().informacoes).toEqual(['Categoria salva']);
     });
 
+    it('toque duplo em Salvar: um POST só', async () => {
+      await clicar(harness.fixture, botao('Nova categoria'));
+      await esperarDialogo(harness.fixture);
+      preencherNoDialogo('Lazer');
+      const salvar = botao('Salvar', dialogo()!);
+      // Os dois toques chegam antes de a tela desabilitar o botão.
+      salvar.click();
+      salvar.click();
+      await harness.fixture.whenStable();
+
+      http
+        .expectOne({ method: 'POST', url: URL_CATEGORIAS })
+        .flush(categoria(10, 'Lazer'), { status: 201, statusText: 'Created' });
+      await esperarDialogoFechar(harness.fixture);
+      expect(nomes()).toContain('Lazer');
+    });
+
     it('renomeia: o diálogo vem preenchido e o nome muda na lista', async () => {
       await acao('Transporte', 'Renomear');
       await esperarDialogo(harness.fixture);
@@ -262,6 +279,21 @@ describe('ListaDeCategorias', () => {
       await harness.fixture.whenStable();
       expect(textos(harness.fixture, '.etiqueta')).toEqual([]);
       expect(avisos().informacoes).toEqual(['Categoria arquivada', 'Categoria desarquivada']);
+    });
+
+    it('enquanto arquiva, as ações da categoria ficam desabilitadas', async () => {
+      await responderLista(ATIVAS);
+      await acao('Transporte', 'Arquivar');
+      const gatilho = harness.fixture.nativeElement.querySelector(
+        'button[aria-label="Ações da categoria Transporte"]',
+      ) as HTMLButtonElement;
+      expect(gatilho.disabled).toBe(true);
+
+      http
+        .expectOne({ method: 'PATCH', url: `${URL_CATEGORIAS}/1/arquivar` })
+        .flush(corpoDeErro(409, 'Não pode'), { status: 409, statusText: 'Conflict' });
+      await harness.fixture.whenStable();
+      expect(gatilho.disabled).toBe(false);
     });
 
     it('erro 4xx ao arquivar: a mensagem da API vai para o aviso geral', async () => {

@@ -10,3 +10,15 @@ export function hojeLocal(agora: Date = new Date()): string {
   const dia = String(agora.getDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
 }
+
+/**
+ * O dia anterior a uma data da API: "2026-03-01" → "2026-02-28".
+ *
+ * A data é montada com o construtor LOCAL (ano, mês, dia), que sabe quantos dias tem cada mês e
+ * os anos bissextos. Nunca com new Date("2026-03-01"), que seria meia-noite em UTC, ou seja,
+ * 21h do dia anterior em Brasília.
+ */
+export function diaAnterior(data: string): string {
+  const [ano, mes, dia] = data.split('-').map((parte) => Number.parseInt(parte, 10));
+  return hojeLocal(new Date(ano, mes - 1, dia - 1));
+}

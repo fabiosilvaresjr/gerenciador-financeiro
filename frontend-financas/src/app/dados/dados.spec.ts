@@ -3,6 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { conferirRequisicoes, providersDeTeste } from '../../testes/apoio';
 import { CategoriasService } from './categorias';
 import { ContasService, TIPOS_DE_CONTA, rotuloDoTipo } from './contas';
+import { ResumoService } from './resumo';
+import { DadosDaTransacao, TransacoesService } from './transacoes';
 
 describe('ContasService', () => {
   let http: HttpTestingController;
@@ -85,5 +87,76 @@ describe('CategoriasService', () => {
     expect(http.expectOne({ method: 'PATCH', url: '/api/categorias/4/arquivar' })).toBeTruthy();
     expect(http.expectOne({ method: 'PATCH', url: '/api/categorias/4/desarquivar' })).toBeTruthy();
     expect(http.expectOne({ method: 'DELETE', url: '/api/categorias/4' })).toBeTruthy();
+  });
+});
+
+describe('TransacoesService', () => {
+  let http: HttpTestingController;
+  let transacoes: TransacoesService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: providersDeTeste() });
+    http = TestBed.inject(HttpTestingController);
+    transacoes = TestBed.inject(TransacoesService);
+  });
+
+  afterEach(() => conferirRequisicoes(http));
+
+  it('usa as rotas e os métodos da API; o valor vai como texto', () => {
+    const dados: DadosDaTransacao = {
+      descricao: 'Mercado',
+      valor: '1234.56',
+      data: '2026-06-15',
+      tipo: 'DESPESA',
+      categoriaId: null,
+      contaId: 1,
+      contaDestinoId: null,
+    };
+    transacoes.buscar(3).subscribe();
+    transacoes.criar(dados).subscribe();
+    transacoes.atualizar(3, dados).subscribe();
+    transacoes.excluir(3).subscribe();
+
+    expect(http.expectOne({ method: 'GET', url: '/api/transacoes/3' })).toBeTruthy();
+    expect(http.expectOne({ method: 'POST', url: '/api/transacoes' }).request.body).toEqual(dados);
+    expect(http.expectOne({ method: 'PUT', url: '/api/transacoes/3' }).request.body).toEqual(dados);
+    expect(http.expectOne({ method: 'DELETE', url: '/api/transacoes/3' })).toBeTruthy();
+  });
+
+  it('listar manda só os filtros presentes', () => {
+    transacoes.listar({ mes: '2026-06', contaId: 2 }).subscribe();
+    transacoes.listar({ ate: '2026-05-31', categoriaId: 4 }).subscribe();
+    transacoes.listar({}).subscribe();
+    const pedidos = http.match((r) => r.url === '/api/transacoes');
+    expect(pedidos.map((p) => p.request.urlWithParams)).toEqual([
+      '/api/transacoes?mes=2026-06&contaId=2',
+      '/api/transacoes?ate=2026-05-31&categoriaId=4',
+      '/api/transacoes',
+    ]);
+    pedidos.forEach((p) => p.flush([]));
+  });
+});
+
+describe('ResumoService', () => {
+  let http: HttpTestingController;
+  let resumo: ResumoService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: providersDeTeste() });
+    http = TestBed.inject(HttpTestingController);
+    resumo = TestBed.inject(ResumoService);
+  });
+
+  afterEach(() => conferirRequisicoes(http));
+
+  it('pede o mês, e a conta só quando há uma', () => {
+    resumo.doMes('2026-06').subscribe();
+    resumo.doMes('2026-06', 3).subscribe();
+    const pedidos = http.match((r) => r.url === '/api/resumo');
+    expect(pedidos.map((p) => p.request.urlWithParams)).toEqual([
+      '/api/resumo?mes=2026-06',
+      '/api/resumo?mes=2026-06&contaId=3',
+    ]);
+    pedidos.forEach((p) => p.flush({}));
   });
 });

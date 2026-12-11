@@ -111,8 +111,26 @@ describe('ListaDeContas', () => {
       conta({ id: 3, nome: 'C', transacoesForaDoSaldo: 0 }),
     ]);
     expect(textos(harness.fixture, '.aviso-fora-do-saldo')).toEqual([
-      '⚠ 1 transação antes de 01/06/2026 não entra no saldo. Corrija a data dela ou a data do saldo inicial.',
-      '⚠ 3 transações antes de 01/06/2026 não entram no saldo. Corrija a data delas ou a data do saldo inicial.',
+      '⚠ 1 transação antes de 01/06/2026 não entra no saldo. Corrija a data dela ou a data do saldo inicial. Ver a transação',
+      '⚠ 3 transações antes de 01/06/2026 não entram no saldo. Corrija a data delas ou a data do saldo inicial. Ver as transações',
+    ]);
+  });
+
+  it('"Ver as transações" abre a lista da conta até o dia ANTERIOR ao saldo inicial', async () => {
+    // Exatamente as que a API contou: as da conta (origem ou destino) com data anterior ao saldo
+    // inicial. Na virada do mês (e no ano bissexto), o dia anterior é o último do mês de antes.
+    await responderLista([
+      conta({ id: 4, nome: 'A', dataSaldoInicial: '2026-06-15', transacoesForaDoSaldo: 2 }),
+      conta({ id: 5, nome: 'B', dataSaldoInicial: '2026-03-01', transacoesForaDoSaldo: 1 }),
+      conta({ id: 6, nome: 'C', dataSaldoInicial: '2024-03-01', transacoesForaDoSaldo: 1 }),
+    ]);
+    const links = Array.from(
+      harness.fixture.nativeElement.querySelectorAll('.ver-transacoes'),
+    ) as HTMLAnchorElement[];
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      '/transacoes?contaId=4&ate=2026-06-14',
+      '/transacoes?contaId=5&ate=2026-02-28',
+      '/transacoes?contaId=6&ate=2024-02-29',
     ]);
   });
 
@@ -150,6 +168,37 @@ describe('ListaDeContas', () => {
       await clicar(harness.fixture, botao('Excluir', cartao));
       expect(dialogo()?.textContent).toContain('Excluir a conta "Nubank"?');
     }
+
+    it('toque duplo em Excluir: um diálogo só e um DELETE só; o botão fica desabilitado', async () => {
+      const cartao = harness.fixture.nativeElement.querySelectorAll('.cartao-de-conta')[1];
+      const excluir = botao('Excluir', cartao) as HTMLButtonElement;
+      // Os dois toques chegam antes de a tela se atualizar.
+      excluir.click();
+      excluir.click();
+      await esperarDialogo(harness.fixture);
+      expect(document.querySelectorAll('mat-dialog-container')).toHaveLength(1);
+
+      await clicar(harness.fixture, botao('Excluir', dialogo()!));
+      await esperarDialogoFechar(harness.fixture);
+      const pedido = http.expectOne({ method: 'DELETE', url: `${URL_CONTAS}/2` });
+      expect(excluir.disabled).toBe(true);
+      excluir.click();
+      await harness.fixture.whenStable();
+      http.expectNone({ method: 'DELETE' });
+
+      pedido.flush(null, { status: 204, statusText: 'No Content' });
+      await harness.fixture.whenStable();
+      expect(textos(harness.fixture, '.nome-da-conta')).toEqual(['Carteira']);
+    });
+
+    it('depois de cancelar, o Excluir volta a funcionar', async () => {
+      await pedirParaExcluirANubank();
+      await clicar(harness.fixture, botao('Cancelar', dialogo()!));
+      await esperarDialogoFechar(harness.fixture);
+      await pedirParaExcluirANubank();
+      await clicar(harness.fixture, botao('Cancelar', dialogo()!));
+      await esperarDialogoFechar(harness.fixture);
+    });
 
     it('pede confirmação; cancelar não chama a API', async () => {
       await pedirParaExcluirANubank();

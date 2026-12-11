@@ -1,8 +1,8 @@
 # Gerenciador de Finanças
 
 API REST para controle de finanças pessoais (categorias, transações de receita/despesa e usuários com login JWT)
-e o front-end Angular que a usa. No front, por enquanto, existem o login, o cadastro, a tela inicial e as telas de
-contas e de categorias (ver [Front-end](#front-end-angular)); as telas de transações e o dashboard vêm em seguida.
+e o front-end Angular que a usa. No front existem o login, o cadastro, a tela inicial e as telas de transações, de
+contas e de categorias (ver [Front-end](#front-end-angular)); o dashboard vem em seguida.
 
 ## Stack
 
@@ -26,9 +26,9 @@ frontend-financas/         # front-end Angular
   proxy.conf.json          # em desenvolvimento, repassa /api para a API (:8080)
   src/app/core/            # autenticação, interceptors, erros da API, pt-BR
   src/app/layout/          # moldura das telas de quem está logado (barra do topo, menu)
-  src/app/compartilhado/   # peças comuns às telas (campo de dinheiro, diálogo de confirmação, datas)
-  src/app/dados/           # chamadas à API de contas e categorias
-  src/app/paginas/         # telas (login, cadastro, início, contas, categorias)
+  src/app/compartilhado/   # peças comuns às telas (campo de dinheiro, diálogos, datas e meses, aviso de alterações)
+  src/app/dados/           # chamadas à API (transações, resumo, contas, categorias)
+  src/app/paginas/         # telas (login, cadastro, início, transações, contas, categorias)
 ```
 
 ## 1. Configurar o `.env`
@@ -609,6 +609,64 @@ Excluir pede confirmação. Os conflitos da API viram explicações:
   transações antigas e some das escolhas de transações novas).
 - **404** (apagada em outra aba): a lista se atualiza; no formulário da conta, aparece "Esta conta não existe mais".
 
+No aviso de transações fora do saldo, o link **Ver as transações** abre a lista de transações da conta até o dia
+anterior ao saldo inicial (`/transacoes?contaId=…&ate=…`): são exatamente as que o aviso contou.
+
+### Transações
+
+| Tela | O que tem |
+|---|---|
+| **Transações** (`/transacoes?mes=AAAA-MM&contaId=&categoriaId=`) | O mês atual por padrão, com ‹ › para trocar de mês e "Mês atual" para voltar. Filtros de conta e de categoria (as arquivadas aparecem marcadas: meses antigos usam categorias que hoje estão arquivadas). No topo, **Receitas, Despesas e Resultado do mês, vindos do `/api/resumo`** (o front não soma). As transações vêm agrupadas por dia ("Hoje", "Ontem", "seg., 8 de jun."), na ordem da API. Receita aparece com "+" e despesa com "−"; transferência sem sinal ("⇄ Banco → Nubank") e, filtrando uma conta, com "−" se sai dela e "+" se entra (o pagamento da fatura aparece como "+" no cartão). Transação fora do saldo tem o aviso "⚠ fora do saldo" na linha. Tocar na linha abre a edição. |
+| **Nova transação / Editar transação** (`/transacoes/nova`, `/transacoes/:id/editar`) | Tipo (Despesa, Receita, Transferência), valor, descrição, categoria (ou "Sem categoria"), conta e data. Na transferência, a categoria some e aparecem "De" e "Para" ("Para" não oferece a conta de "De"). Editar tem o botão Excluir, com confirmação. |
+
+O mês e os filtros ficam na URL: F5, o voltar do navegador e um link copiado abrem a mesma lista. O formulário
+recebe esses parâmetros e volta para eles (depois de salvar, no mês da transação salva, para ela aparecer).
+
+**Lançar um gasto no celular:** o botão redondo "+" no canto da lista (ou "Lançar transação" na tela inicial) abre
+o formulário já como Despesa, com o foco no valor (no Android o teclado numérico abre sozinho; no iPhone, o Safari
+pede um toque no campo), a data de hoje e a **conta do último lançamento**. Essa conta fica no `localStorage` do
+aparelho (`financas.contaPadrao`, **só o id da conta**: é uma preferência, não um dado sensível; o token nunca vai
+para o storage). Por ser do aparelho, cada pessoa da casa tem a sua, mesmo com o login compartilhado. Ordem de
+escolha: a conta do filtro da lista, depois a lembrada (se ainda existir), depois a primeira em ordem alfabética.
+Transferências não mudam a conta lembrada.
+
+Outras regras:
+
+- **Totais com filtro:** com filtro de conta, os totais são da conta, e a legenda lembra que transferências não
+  entram neles. O `/api/resumo` não filtra por categoria: com filtro de categoria, os totais continuam os do mês, com
+  a legenda "Totais do mês, todas as categorias".
+- **Categorias arquivadas** não aparecem para escolher numa transação nova. Ao editar uma transação antiga, a
+  categoria arquivada dela aparece marcada ("Academia (arquivada)") e o PUT a mantém (a API aceita manter).
+- **Aviso de fora do saldo antes de salvar:** se a data for anterior ao saldo inicial da conta (na transferência, de
+  qualquer das duas), aparece um aviso embaixo da data. Não impede salvar. É o caso comum da Carteira criada no
+  cadastro, que começa no dia do cadastro: o gasto de ontem não entraria no saldo dela.
+- **Modo período** (`/transacoes?contaId=…&ate=…`): aberto pelo link do aviso da tela de contas; mostra tudo até a
+  data, sem navegação de mês e sem totais (o resumo é por mês).
+- **Erros:** 400 com campos vai para embaixo de cada campo; 404 ao abrir → "Esta transação não existe mais"; 404 ou
+  409 ao salvar (conta ou categoria excluída ou arquivada em outra aba) → mensagem da API no topo, e as escolhas se
+  atualizam; 404 ao excluir → "já tinha sido excluída", de volta à lista; filtro com conta ou categoria que não
+  existe → "Limpar filtros".
+
+### Formulários: toque duplo e alterações não salvas
+
+- **Toque duplo:** em todos os formulários (transação, conta, categoria), Salvar e Excluir ficam desabilitados
+  enquanto a requisição está pendente, e o próprio método ignora um segundo envio (o segundo toque pode chegar antes
+  de a tela se atualizar). Nas listas, Excluir (conta) e o menu ⋮ (categoria) ficam desabilitados durante a ação.
+- **Alterações não salvas:** ao sair de um formulário de transação ou de conta com algo digitado (link, menu, voltar
+  do navegador), o diálogo pergunta "Descartar as alterações?". Não pergunta depois de salvar ou excluir, nem quando
+  a sessão acabou (a ida ao login não fica presa no diálogo). Ao fechar a aba ou recarregar, o navegador mostra o
+  aviso dele.
+
+### Celular
+
+- A lista de transações e o botão "+" respeitam a área segura do iPhone (`env(safe-area-inset-bottom)`, com
+  `viewport-fit=cover` no `index.html`): o botão não fica embaixo da barra de gestos, e a lista tem espaço no fim
+  para o botão não cobrir o último valor.
+- A altura da moldura usa `100dvh` (a altura visível, que acompanha a barra de endereço que aparece e some), não
+  `vh`.
+- Mês e cabeçalhos de dia ficam parados no topo ao rolar; os filtros ficam lado a lado e quebram linha em telas
+  estreitas.
+
 ### Formatação e dinheiro
 
 - Tudo em pt-BR: `{{ valor | currency }}` mostra `R$ 1.234,56` e `{{ data | date }}` mostra `15/06/2026`.
@@ -620,8 +678,8 @@ Excluir pede confirmação. Os conflitos da API viram explicações:
   e ele vai **como texto** no JSON, sem passar por número de ponto flutuante (a conversão em `compartilhado/dinheiro.ts`
   só mexe com texto). Aceita colar `R$ 1.234,56`. Recusa, com mensagem embaixo do campo: sinal de menos (o seletor
   "Tenho / Devo" faz esse papel), mais de 2 casas, ponto nos centavos (`1.5` seria ambíguo) e mais de 13 dígitos
-  antes da vírgula. O sinal do "Devo" é posto por texto (`"-" + valor`), e zero nunca vira `-0.00`. O mesmo campo
-  servirá para o valor das transações.
+  antes da vírgula. O sinal do "Devo" é posto por texto (`"-" + valor`), e zero nunca vira `-0.00`. O valor das
+  transações usa o mesmo campo, sem o "Tenho / Devo" (é sempre positivo: o tipo diz se entra ou sai).
 - "Hoje" no formulário é montado com o ano, o mês e o dia locais, nunca com `toISOString()` (que é UTC: às 22h em
   Brasília já daria o dia seguinte).
 
@@ -644,9 +702,17 @@ Brasília (`TZ=America/Sao_Paulo` nos scripts do `package.json`). Cobrem:
   login guardando a rota pedida, `?voltar=` só com caminhos do app.
 - `dinheiro.spec.ts` e `dinheiro.directive.spec.ts`: conversões válidas e inválidas (milhar, centavos, `R$` colado,
   sinal de menos, `-0,00`, 3 casas, 14 dígitos), "Tenho / Devo" sem `-0.00`, e o campo no formulário.
-- `datas.spec.ts`: "hoje" às 22h em Brasília continua sendo hoje.
+- `datas.spec.ts` e `meses.spec.ts`: "hoje" e o mês atual às 22h em Brasília, dia anterior (virada de mês e ano
+  bissexto), mês anterior e seguinte (virada do ano).
+- `conta-padrao.spec.ts` (só o id no `localStorage`, storage bloqueado) e `alteracoes-nao-salvas.guard.spec.ts`.
+- `lista-de-transacoes.spec.ts`: mês padrão no fuso local, navegação, filtros na URL, na lista e no resumo, totais
+  vindos do resumo, legendas, agrupamento por dia, sinais (inclusive da transferência com filtro de conta), fora do
+  saldo, modo período, resposta antiga descartada ao trocar de mês, erros.
+- `formulario-de-transacao.spec.ts`: lançamento rápido (tipo, data, foco, conta lembrada), corpo enviado por tipo,
+  "Sem categoria", arquivadas, transferência, aviso de fora do saldo, editar, excluir, toque duplo, alterações não
+  salvas e os 400, 404 e 409 da API.
 - As telas de contas (`lista-de-contas`, `formulario-de-conta`) e de categorias (`lista-de-categorias`), com os 400,
-  404 e 409 da API, os diálogos e o menu.
+  404 e 409 da API, os diálogos, o menu, o toque duplo e o link "Ver as transações".
 - `erros.spec.ts`, `locale.spec.ts` e as telas do item 13 (`login`, `cadastro`, `casca`, `inicio`).
 
 No GitHub Actions, o job `front` roda o build de produção e os testes, e publica a cobertura como artefato

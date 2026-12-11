@@ -73,6 +73,10 @@ export class DialogoDeCategoria {
   });
 
   protected salvar(): void {
+    // Toque duplo: o segundo toque chega antes de a tela desabilitar o botão.
+    if (this.enviando()) {
+      return;
+    }
     if (this.formulario.invalid) {
       this.formulario.markAllAsTouched();
       return;

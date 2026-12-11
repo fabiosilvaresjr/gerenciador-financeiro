@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { alteracoesNaoSalvasGuard } from './compartilhado/alteracoes-nao-salvas.guard';
 import { anonimoGuard, autenticadoGuard } from './core/autenticacao/guards';
 
 // loadComponent: cada tela é baixada só quando o usuário vai até ela (o app abre mais rápido,
@@ -28,6 +29,30 @@ export const routes: Routes = [
         title: 'Início · Finanças',
       },
       {
+        path: 'transacoes',
+        loadComponent: () =>
+          import('./paginas/transacoes/lista-de-transacoes').then((m) => m.ListaDeTransacoes),
+        title: 'Transações · Finanças',
+      },
+      {
+        path: 'transacoes/nova',
+        loadComponent: () =>
+          import('./paginas/transacoes/formulario-de-transacao').then(
+            (m) => m.FormularioDeTransacao,
+          ),
+        canDeactivate: [alteracoesNaoSalvasGuard],
+        title: 'Nova transação · Finanças',
+      },
+      {
+        path: 'transacoes/:id/editar',
+        loadComponent: () =>
+          import('./paginas/transacoes/formulario-de-transacao').then(
+            (m) => m.FormularioDeTransacao,
+          ),
+        canDeactivate: [alteracoesNaoSalvasGuard],
+        title: 'Editar transação · Finanças',
+      },
+      {
         path: 'contas',
         loadComponent: () =>
           import('./paginas/contas/lista-de-contas').then((m) => m.ListaDeContas),
@@ -37,12 +62,14 @@ export const routes: Routes = [
         path: 'contas/nova',
         loadComponent: () =>
           import('./paginas/contas/formulario-de-conta').then((m) => m.FormularioDeConta),
+        canDeactivate: [alteracoesNaoSalvasGuard],
         title: 'Nova conta · Finanças',
       },
       {
         path: 'contas/:id/editar',
         loadComponent: () =>
           import('./paginas/contas/formulario-de-conta').then((m) => m.FormularioDeConta),
+        canDeactivate: [alteracoesNaoSalvasGuard],
         title: 'Editar conta · Finanças',
       },
       {

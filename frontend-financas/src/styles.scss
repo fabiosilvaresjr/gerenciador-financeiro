@@ -19,6 +19,11 @@ html {
   );
 }
 
+// Cores do app que o tema do Material não tem: dinheiro entrando (receitas).
+html {
+  --cor-de-entrada: #1b6d2f;
+}
+
 body {
   // Default the application to a light color theme. This can be changed to
   // `dark` to enable the dark color theme, or to `light dark` to defer to the

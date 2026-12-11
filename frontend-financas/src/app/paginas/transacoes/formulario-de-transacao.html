@@ -1,0 +1,139 @@
+<div class="pagina-de-formulario">
+  <header class="cabecalho-da-pagina">
+    <h1>{{ id() === null ? 'Nova transação' : 'Editar transação' }}</h1>
+  </header>
+
+  @if (naoExiste()) {
+    <div class="estado-da-lista" role="alert">
+      <p>Esta transação não existe mais (pode ter sido excluída em outra aba).</p>
+      <a matButton="filled" routerLink="/transacoes" [queryParams]="parametrosDaLista()"
+        >Voltar para Transações</a
+      >
+    </div>
+  } @else if (carregando()) {
+    <mat-progress-bar mode="indeterminate" />
+  } @else if (falhouAoCarregar()) {
+    <div class="estado-da-lista" role="alert">
+      <p>Não foi possível carregar o formulário.</p>
+      <button matButton="outlined" type="button" (click)="carregar()">Tentar de novo</button>
+    </div>
+  } @else {
+    @if (ocupado()) {
+      <mat-progress-bar mode="indeterminate" />
+    }
+    @if (erro(); as texto) {
+      <p class="recado recado-de-erro" role="alert">{{ texto }}</p>
+    }
+    @if (original()?.foraDoSaldo) {
+      <p class="recado aviso-fora-do-saldo" role="note">
+        ⚠ Esta transação está fora do saldo:
+        {{
+          original()?.tipo === 'TRANSFERENCIA'
+            ? 'a data é anterior ao saldo inicial de uma das contas.'
+            : 'a data é anterior ao saldo inicial da conta.'
+        }}
+      </p>
+    }
+
+    <form [formGroup]="formulario" (ngSubmit)="salvar()" novalidate>
+      <mat-button-toggle-group
+        formControlName="tipo"
+        aria-label="Tipo da transação"
+        class="seletor-do-tipo"
+      >
+        @for (tipo of tipos; track tipo.valor) {
+          <mat-button-toggle
+            [value]="tipo.valor"
+            [disabled]="tipo.valor === 'TRANSFERENCIA' && !podeTransferir()"
+            >{{ tipo.rotulo }}</mat-button-toggle
+          >
+        }
+      </mat-button-toggle-group>
+      @if (!podeTransferir()) {
+        <p class="dica-do-tipo">Transferência precisa de duas contas.</p>
+      }
+
+      <mat-form-field>
+        <mat-label>Valor</mat-label>
+        <span matTextPrefix>R$&nbsp;</span>
+        <input #campoDoValor matInput appDinheiro formControlName="valor" />
+        <mat-error>{{ mensagemDoCampo(formulario.controls.valor) }}</mat-error>
+      </mat-form-field>
+
+      <mat-form-field>
+        <mat-label>Descrição</mat-label>
+        <input matInput formControlName="descricao" maxlength="255" autocomplete="off" />
+        <mat-error>{{ mensagemDoCampo(formulario.controls.descricao) }}</mat-error>
+      </mat-form-field>
+
+      @if (!transferencia()) {
+        <mat-form-field>
+          <mat-label>Categoria</mat-label>
+          <mat-select formControlName="categoriaId" [canSelectNullableOptions]="true">
+            @for (categoria of opcoesDeCategoria(); track categoria.id) {
+              <mat-option [value]="categoria.id">
+                {{ categoria.nome }}{{ categoria.arquivada ? ' (arquivada)' : '' }}
+              </mat-option>
+            }
+            <mat-option [value]="null">Sem categoria</mat-option>
+          </mat-select>
+          <mat-error>{{ mensagemDoCampo(formulario.controls.categoriaId) }}</mat-error>
+        </mat-form-field>
+      }
+
+      <mat-form-field>
+        <mat-label>{{ transferencia() ? 'De' : 'Conta' }}</mat-label>
+        <mat-select formControlName="contaId">
+          @for (conta of contasEmOrdem(); track conta.id) {
+            <mat-option [value]="conta.id">{{ conta.nome }}</mat-option>
+          }
+        </mat-select>
+        @if (contasEmOrdem().length === 0) {
+          <mat-hint>Nenhuma conta. Crie uma em Contas.</mat-hint>
+        }
+        <mat-error>{{ mensagemDoCampo(formulario.controls.contaId) }}</mat-error>
+      </mat-form-field>
+
+      @if (transferencia()) {
+        <mat-form-field>
+          <mat-label>Para</mat-label>
+          <mat-select formControlName="contaDestinoId">
+            @for (conta of contasDeDestino(); track conta.id) {
+              <mat-option [value]="conta.id">{{ conta.nome }}</mat-option>
+            }
+          </mat-select>
+          <mat-error>{{ mensagemDoCampo(formulario.controls.contaDestinoId) }}</mat-error>
+        </mat-form-field>
+      }
+
+      <mat-form-field>
+        <mat-label>Data</mat-label>
+        <input matInput type="date" formControlName="data" />
+        <mat-error>{{ mensagemDoCampo(formulario.controls.data) }}</mat-error>
+      </mat-form-field>
+      @for (conta of contasForaDoSaldo(); track conta.id) {
+        <p class="recado aviso-fora-do-saldo aviso-da-data" role="note">
+          ⚠ Antes do saldo inicial de {{ conta.nome }} ({{ conta.dataSaldoInicial | date }}): esta
+          transação não vai entrar no saldo dela.
+        </p>
+      }
+
+      <div class="botoes-do-formulario">
+        @if (id() !== null) {
+          <button
+            matButton
+            type="button"
+            class="botao-excluir"
+            [disabled]="ocupado()"
+            (click)="excluir()"
+          >
+            Excluir
+          </button>
+        }
+        <span class="espaco"></span>
+        <a matButton routerLink="/transacoes" [queryParams]="parametrosDaLista()">Cancelar</a>
+        <button matButton="filled" type="submit" [disabled]="ocupado()">Salvar</button>
+      </div>
+    </form>
+  }
+</div>

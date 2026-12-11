@@ -20,6 +20,17 @@
       </a>
       <a
         mat-list-item
+        routerLink="/transacoes"
+        routerLinkActive
+        #transacoes="routerLinkActive"
+        [activated]="transacoes.isActive"
+        (click)="fecharNoCelular(menu)"
+      >
+        <mat-icon matListItemIcon svgIcon="transacoes" />
+        <span matListItemTitle>Transações</span>
+      </a>
+      <a
+        mat-list-item
         routerLink="/contas"
         routerLinkActive
         #contas="routerLinkActive"

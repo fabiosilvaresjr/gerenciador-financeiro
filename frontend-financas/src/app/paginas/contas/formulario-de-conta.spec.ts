@@ -5,6 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import {
   AvisosFalsos,
   conferirRequisicoes,
+  logar,
   corpoDeErro,
   providersDeTeste,
   TelaVazia,
@@ -13,12 +14,16 @@ import {
   abrirSelecao,
   botao,
   clicar,
+  dialogo,
   enviar,
+  esperarDialogoFechar,
   escolher,
   opcoesAbertas,
   preencher,
   texto,
 } from '../../../testes/telas';
+import { alteracoesNaoSalvasGuard } from '../../compartilhado/alteracoes-nao-salvas.guard';
+import { AutenticacaoService } from '../../core/autenticacao/autenticacao.service';
 import { AvisosService } from '../../core/erros/avisos.service';
 import { Conta } from '../../dados/contas';
 import { FormularioDeConta } from './formulario-de-conta';
@@ -37,9 +42,18 @@ const NUBANK: Conta = {
 
 describe('FormularioDeConta', () => {
   const rotas: Routes = [
+    { path: 'login', component: TelaVazia },
     { path: 'contas', component: TelaVazia },
-    { path: 'contas/nova', component: FormularioDeConta },
-    { path: 'contas/:id/editar', component: FormularioDeConta },
+    {
+      path: 'contas/nova',
+      component: FormularioDeConta,
+      canDeactivate: [alteracoesNaoSalvasGuard],
+    },
+    {
+      path: 'contas/:id/editar',
+      component: FormularioDeConta,
+      canDeactivate: [alteracoesNaoSalvasGuard],
+    },
   ];
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
@@ -335,6 +349,83 @@ describe('FormularioDeConta', () => {
       http.expectOne(`${URL_CONTAS}/5`).flush(NUBANK);
       await harness.fixture.whenStable();
       expect(campo('nome').value).toBe('Nubank');
+    });
+  });
+
+  describe('toque duplo e alterações não salvas', () => {
+    beforeEach(() => {
+      // O aviso de alterações só vale com a sessão aberta (ver alteracoesNaoSalvasGuard).
+      logar(TestBed.inject(AutenticacaoService), http);
+    });
+
+    function preencherUmaConta(): void {
+      preencher(harness.fixture, 'nome', 'Banco');
+      preencher(harness.fixture, 'saldoInicial', '10');
+    }
+
+    it('toque duplo em Salvar: um POST só', async () => {
+      await abrir('/contas/nova');
+      preencherUmaConta();
+      const salvar = botao('Salvar') as HTMLButtonElement;
+      // Os dois toques chegam antes de a tela desabilitar o botão.
+      salvar.click();
+      salvar.click();
+      await harness.fixture.whenStable();
+
+      const pedido = http.expectOne({ method: 'POST', url: URL_CONTAS });
+      expect(salvar.disabled).toBe(true);
+      pedido.flush({ ...NUBANK, id: 9 }, { status: 201, statusText: 'Created' });
+      await harness.fixture.whenStable();
+      expect(TestBed.inject(Router).url).toBe('/contas');
+    });
+
+    it('sair com algo digitado pergunta; "Continuar editando" fica, "Descartar" sai', async () => {
+      await abrir('/contas/nova');
+      preencherUmaConta();
+
+      // Sem esperar a tela ficar estável: a navegação fica parada no diálogo até a resposta.
+      botao('Cancelar').click();
+      await vi.waitFor(() => expect(dialogo()?.textContent).toContain('Descartar as alterações?'));
+      botao('Continuar editando', dialogo()!).click();
+      await esperarDialogoFechar(harness.fixture);
+      expect(TestBed.inject(Router).url).toBe('/contas/nova');
+
+      botao('Cancelar').click();
+      await vi.waitFor(() => expect(dialogo()?.textContent).toContain('Descartar'));
+      botao('Descartar', dialogo()!).click();
+      await esperarDialogoFechar(harness.fixture);
+      expect(TestBed.inject(Router).url).toBe('/contas');
+    });
+
+    it('sem nada digitado, sai sem perguntar', async () => {
+      await editarONubank();
+      await clicar(harness.fixture, botao('Cancelar'));
+      expect(dialogo()).toBeNull();
+      expect(TestBed.inject(Router).url).toBe('/contas');
+    });
+
+    it('depois de salvar, volta para a lista sem perguntar', async () => {
+      await abrir('/contas/nova');
+      preencherUmaConta();
+      (await salvarEsperando('POST', URL_CONTAS)).flush(
+        { ...NUBANK, id: 9 },
+        { status: 201, statusText: 'Created' },
+      );
+      await harness.fixture.whenStable();
+      expect(dialogo()).toBeNull();
+      expect(TestBed.inject(Router).url).toBe('/contas');
+    });
+
+    it('fechar a aba ou recarregar com algo digitado: o navegador avisa', async () => {
+      await abrir('/contas/nova');
+      const intocado = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(intocado);
+      expect(intocado.defaultPrevented).toBe(false);
+
+      preencherUmaConta();
+      const alterado = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(alterado);
+      expect(alterado.defaultPrevented).toBe(true);
     });
   });
 });
