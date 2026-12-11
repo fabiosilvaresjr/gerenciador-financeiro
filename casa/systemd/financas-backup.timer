@@ -1,0 +1,12 @@
+# Agenda do backup: todo dia às 03:30. Persistent=true: se o notebook estava desligado nessa hora,
+# o backup roda assim que ele ligar (o backup.sh espera o banco ficar pronto).
+
+[Unit]
+Description=Backup diário do Finanças (03:30)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+# O que NÃO vai para o contexto do build da imagem.
+# .env: segredos de desenvolvimento nunca entram numa imagem (em casa, eles vêm do casa/.env).
+.env
+target/
+.idea/
+*.iml
+HELP.md

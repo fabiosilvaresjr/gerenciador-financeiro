@@ -11,8 +11,9 @@ services:
       POSTGRES_USER: ${DB_USER:?defina DB_USER no backend-financas/.env}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no backend-financas/.env}
       POSTGRES_DB: financas
+    # Só em 127.0.0.1: o banco de desenvolvimento não fica acessível para os outros aparelhos do Wi-Fi.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
 
