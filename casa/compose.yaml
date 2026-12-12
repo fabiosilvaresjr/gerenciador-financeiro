@@ -1,0 +1,103 @@
+# Finanças em casa (item 22): banco + API + nginx. Só o nginx tem porta no host, e só em 127.0.0.1;
+# quem publica na rede (com HTTPS) é o `tailscale serve`. Ver a seção "Rodar em casa" do README.
+#
+# Rode a partir desta pasta (casa/), que é onde fica o .env com os segredos:
+#   docker compose up -d --build
+#
+# O volume do banco é EXTERNO: crie uma vez com
+#   docker volume create financas-casa-postgres
+# Assim nenhum `docker compose down` (nem com -v) apaga os dados.
+
+name: financas-casa
+
+# Rotação dos logs de cada contêiner: até 5 arquivos de 10 MB (docker logs continua funcionando).
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:?defina DB_USER no casa/.env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no casa/.env}
+      POSTGRES_DB: financas
+      TZ: America/Sao_Paulo
+      PGTZ: America/Sao_Paulo
+    # Sem "ports": o banco só é alcançado pela API, na rede interna "banco".
+    volumes:
+      - dados-do-banco:/var/lib/postgresql/data
+    networks: [banco]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d financas"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    mem_limit: 512m
+    logging: *logs
+
+  api:
+    build:
+      context: ../backend-financas
+      args:
+        VERSAO: ${VERSAO:-local}   # commit, passado pelo atualizar.sh (etiqueta da imagem)
+    # "atual" é a versão em uso; o atualizar.sh também marca cada build com o commit (para voltar).
+    # Primeira subida: VERSAO=$(git rev-parse --short HEAD) docker compose up -d --build
+    image: financas-api:atual
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Variáveis de ambiente valem mais que o application.properties (regra do Spring Boot).
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/financas
+      SPRING_JPA_SHOW_SQL: "false"
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no casa/.env}
+      # Fixo aqui (e não no .env) para nunca virar false por engano: em casa sempre há HTTPS.
+      COOKIE_SEGURO: "true"
+      TZ: America/Sao_Paulo
+    # Sem "ports": a API só é alcançada pelo nginx (rede "web"). O healthcheck está no Dockerfile.
+    networks: [banco, web]
+    mem_limit: 768m
+    logging: *logs
+
+  web:
+    build:
+      context: ../frontend-financas
+      args:
+        VERSAO: ${VERSAO:-local}
+    image: financas-web:atual
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      TZ: America/Sao_Paulo
+    # SÓ em 127.0.0.1: nenhum outro aparelho do Wi-Fi alcança esta porta. O HTTPS do Tailscale
+    # (tailscale serve) repassa para cá.
+    ports:
+      - "127.0.0.1:${PORTA_LOCAL:-8088}:8080"
+    networks: [web]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/index.html || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 64m
+    logging: *logs
+
+networks:
+  # internal: sem saída para fora do Docker; só a API e o banco estão nela.
+  banco:
+    internal: true
+  web: {}
+
+volumes:
+  dados-do-banco:
+    external: true
+    name: ${VOLUME_DO_BANCO:-financas-casa-postgres}

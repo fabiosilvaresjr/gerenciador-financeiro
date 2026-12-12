@@ -1,0 +1,16 @@
+# Backup diário do Finanças (item 22). Unidade de USUÁRIO do systemd (sem sudo): instale com
+#   mkdir -p ~/.config/systemd/user && cp ~/financas-casa/casa/systemd/financas-* ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now financas-backup.timer
+# e ligue o "linger" (loginctl enable-linger), para rodar sem ninguém logado.
+# %h = sua pasta pessoal. O clone de casa fica em ~/financas-casa.
+
+[Unit]
+Description=Backup do banco do Finanças
+# Se falhar (inclusive antes de começar), avisa pelo ntfy.
+OnFailure=financas-backup-falhou.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/financas-casa/casa/scripts/backup.sh diario
+# Se o backup travar (ex.: Drive sem resposta), desiste e conta como falha.
+TimeoutStartSec=30min
