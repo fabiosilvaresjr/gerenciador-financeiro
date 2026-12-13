@@ -534,11 +534,11 @@ O que é coberto (`src/test/java/.../controller/`):
   computador.
 - `ActuatorIntegracaoTest`: `/actuator/health` sem token e só com `{"status":"UP"}`; os outros endpoints do actuator
   exigem token e, com token, não existem (só o health está exposto).
-- `MigracaoV5Test`, `MigracaoV6Test` e `MigracaoV9Test`: aplicam as migrations até a versão anterior num banco separado, gravam usuários
-  e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada usuário sem arquivar nada; a V6
-  dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar nenhuma; a V9 mantém as receitas e
-despesas antigas iguais (passam nos `CHECK`s novos) e passa a aceitar uma conta de cartão e uma transferência. A parte comum fica em
-  `MigracaoTestBase`.
+- `MigracaoV5Test`, `MigracaoV6Test` e `MigracaoV9Test`: aplicam as migrations até a versão anterior num banco
+  separado, gravam usuários e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada
+  usuário sem arquivar nada; a V6 dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar
+  nenhuma; a V9 mantém as receitas e despesas antigas iguais (passam nos `CHECK`s novos) e passa a aceitar uma conta
+  de cartão e uma transferência. A parte comum fica em `MigracaoTestBase`.
 
 A configuração comum (container, propriedades, relógio parado em `HOJE`, limpeza das tabelas antes de cada teste e
 atalhos como `registrarELogar`) fica em `IntegracaoTestBase`.
@@ -582,11 +582,11 @@ Abra `http://localhost:4200`, crie uma conta e entre.
 O `ng serve` repassa toda chamada a `/api/...` para a API (`proxy.conf.json`). O navegador só fala com
 `localhost:4200`: front e API ficam na **mesma origem**, sem CORS. O proxy **não reescreve o caminho**
 (`/api/auth/refresh` chega à API como `/api/auth/refresh`): o cookie do refresh token tem `Path=/api/auth`, e o
-navegador só o manda para esse caminho. O servidor web do item 22 vai seguir a mesma regra.
+navegador só o manda para esse caminho. O nginx de casa segue a mesma regra.
 
 **Celular na rede de casa:** `npm start -- --host 0.0.0.0` e, no celular, `http://<ip-do-computador>:4200`. Em
 `http://localhost` o navegador aceita o cookie `Secure`, mas pelo IP não (não é HTTPS): para testar pelo celular,
-ponha `COOKIE_SEGURO=false` no `.env` da API até o HTTPS do item 22 (ver seção 1).
+ponha `COOKIE_SEGURO=false` no `.env` da API até o HTTPS de casa (ver seção 1).
 
 ### Sessão no navegador
 
@@ -885,13 +885,15 @@ terceiros, e o nome da máquina aparece nos registros públicos de certificados 
    **Nunca use `tailscale funnel`** (ele publica na internet; o `status.sh` alerta se estiver ligado).
 4. Ponha o endereço em `ENDERECO_HTTPS=` no `casa/.env` e rode `scripts/fumaca.sh` de novo (agora pelo HTTPS).
 5. **Seu celular:** app Tailscale com a sua conta → abra o endereço `https://...ts.net` e "adicione à tela de início".
-6. **Segunda pessoa:** ela **não entra** na sua rede; você **compartilha o notebook** com ela (painel → Machines →
-   a máquina → **Share**). Ela cria uma conta Tailscale própria, aceita o convite e usa o app Tailscale no celular
-   dela. O endereço é o **nome completo** (`https://<máquina>.<sua-rede>.ts.net`; o nome curto não funciona para
-   máquinas compartilhadas), e o MagicDNS precisa estar ligado na rede **dela** (é o padrão em contas novas). A
-   máquina compartilhada fica em quarentena: responde ao celular dela, mas não abre conexões para os aparelhos dela.
-   Se você um dia trocar as regras de acesso (ACL) do padrão "tudo liberado", libere a porta 443 do notebook para
-   `autogroup:shared`.
+6. **Segunda pessoa (a confirmar no primeiro teste com a segunda pessoa):** este passo segue a documentação do
+   Tailscale e ainda não foi testado. Ela **não entra** na sua rede; você **compartilha o notebook** com ela (painel →
+   Machines → a máquina → **Share**). Ela cria uma conta Tailscale própria, aceita o convite e usa o app Tailscale no
+   celular dela. Pela documentação, o endereço é o **nome completo** (`https://<máquina>.<sua-rede>.ts.net`; o nome
+   curto não serviria para máquinas compartilhadas), e o MagicDNS precisa estar ligado na rede **dela** (é o padrão
+   em contas novas). A máquina compartilhada fica em quarentena: responde ao celular dela, mas não abre conexões para
+   os aparelhos dela. Se você um dia trocar as regras de acesso (ACL) do padrão "tudo liberado", libere a porta 443
+   do notebook para `autogroup:shared`. No teste, confira no celular dela: cadeado válido, login e F5 continuando
+   logado; se não abrir, não dependa disso até resolver.
 
 O cookie do refresh token sai com `Secure` (`COOKIE_SEGURO=true` fixo no compose): no `http://` puro ele não
 funcionaria, e não existe `http://` aberto na rede. O `.env` de desenvolvimento não muda.
