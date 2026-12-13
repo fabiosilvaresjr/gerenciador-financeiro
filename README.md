@@ -2,13 +2,16 @@
 
 API REST para controle de finanças pessoais (categorias, transações de receita/despesa e usuários com login JWT)
 e o front-end Angular que a usa. No front existem o login, o cadastro, a tela inicial e as telas de transações, de
-contas e de categorias (ver [Front-end](#front-end-angular)); o dashboard vem em seguida.
+contas e de categorias (ver [Front-end](#front-end-angular)); o dashboard vem em seguida. Para usar em casa
+(Docker, HTTPS pelo Tailscale e backup), ver [Rodar em casa](#rodar-em-casa-docker-https-e-backup).
 
 ## Stack
 
-- Java 21, Spring Boot 4.1 (Web, Data JPA, Validation, Security), Maven (wrapper `./mvnw`)
+- Java 21, Spring Boot 4.1 (Web, Data JPA, Validation, Security, Actuator só com o health), Maven (wrapper `./mvnw`)
 - JWT com jjwt 0.11.5 (HS256), senhas com BCrypt
 - PostgreSQL 16 via Docker Compose, schema versionado com Flyway (`ddl-auto=validate`)
+- Em casa: imagens Docker da API e do front, nginx (sem root), HTTPS pelo `tailscale serve`, backup com
+  `pg_dump` + gpg + rclone (Google Drive) agendado pelo systemd
 - Lombok
 - Testes de integração com JUnit 5, MockMvc e Testcontainers (PostgreSQL 16)
 - Front-end: Angular 22 (componentes standalone, signals, formulários reativos tipados), Angular Material,
@@ -18,11 +21,14 @@ contas e de categorias (ver [Front-end](#front-end-angular)); o dashboard vem em
 
 ```
 .github/workflows/ci.yml   # CI: back (./mvnw verify) e front (build + testes) em cada PR e push na main
-docker-compose.yml         # PostgreSQL 16 (banco "financas")
+docker-compose.yml         # PostgreSQL 16 de desenvolvimento (banco "financas", só em 127.0.0.1:5432)
+casa/                      # rodar em casa: compose (banco + API + nginx), scripts de backup/atualização, timer
 backend-financas/          # API Spring Boot
+  Dockerfile               # imagem da API (usada pelo casa/compose.yaml)
   .env.example             # modelo do .env (segredos locais, fora do Git)
   src/main/resources/db/migration/   # migrations Flyway (V1 a V9)
 frontend-financas/         # front-end Angular
+  Dockerfile, nginx/       # imagem do front: build do Angular servido pelo nginx, que repassa /api para a API
   proxy.conf.json          # em desenvolvimento, repassa /api para a API (:8080)
   src/app/core/            # autenticação, interceptors, erros da API, pt-BR
   src/app/layout/          # moldura das telas de quem está logado (barra do topo, menu)
@@ -76,6 +82,9 @@ docker exec financas-db pg_isready -U admin -d financas
 ```
 
 Parar (mantendo os dados): `docker compose --env-file backend-financas/.env stop`.
+
+A porta 5432 fica só em `127.0.0.1`: os outros aparelhos da rede não alcançam o banco de desenvolvimento. (Este é o
+banco de desenvolvimento; o de casa é outro, ver [Rodar em casa](#rodar-em-casa-docker-https-e-backup).)
 
 ### Trocar a senha do banco
 
@@ -517,6 +526,8 @@ O que é coberto (`src/test/java/.../controller/`):
   de conta e a exclusão de uma transação. Também o **fuso**: às 22h de Brasília (01h UTC do dia seguinte) a
   transação do dia seguinte ainda é futura. Os testes usam um relógio parado (`IntegracaoTestBase.HOJE`), não o do
   computador.
+- `ActuatorIntegracaoTest`: `/actuator/health` sem token e só com `{"status":"UP"}`; os outros endpoints do actuator
+  exigem token e, com token, não existem (só o health está exposto).
 - `MigracaoV5Test`, `MigracaoV6Test` e `MigracaoV9Test`: aplicam as migrations até a versão anterior num banco separado, gravam usuários
   e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada usuário sem arquivar nada; a V6
   dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar nenhuma; a V9 mantém as receitas e
@@ -717,3 +728,236 @@ Brasília (`TZ=America/Sao_Paulo` nos scripts do `package.json`). Cobrem:
 
 No GitHub Actions, o job `front` roda o build de produção e os testes, e publica a cobertura como artefato
 `cobertura-front`.
+
+## Rodar em casa (Docker, HTTPS e backup)
+
+Em casa o app roda **neste notebook**, com a tampa fechada, para duas pessoas, e só é acessível pela rede do
+Tailscale (nunca pela internet aberta). Tudo o que é preciso fica em `casa/`:
+
+```
+casa/compose.yaml          # banco + API + nginx (projeto "financas-casa")
+casa/.env.example          # chaves do casa/.env (gerado por scripts/gerar-env.sh, fora do Git)
+casa/scripts/              # gerar-env, fumaca, backup, verificar-backup, restaurar, baixar-do-drive,
+                           # atualizar, voltar-versao, status, avisar-falha
+casa/systemd/              # timer do backup diário (unidades de usuário do systemd)
+backend-financas/Dockerfile    # imagem da API (JDK no build, só JRE na execução, usuário sem privilégios)
+frontend-financas/Dockerfile   # build do Angular (Node 24) servido pelo nginx sem root
+frontend-financas/nginx/       # configuração do nginx (proxy de /api, cache, cabeçalhos de segurança)
+```
+
+Como uma requisição chega à API:
+
+```
+celular (app Tailscale) ──HTTPS──▶ tailscale serve (no notebook, certificado válido do *.ts.net)
+   ──▶ 127.0.0.1:8088 nginx ──/api/...──▶ api:8080 ──▶ db:5432 (rede interna, sem porta no host)
+                          └─ resto ────▶ arquivos do Angular (rotas do Angular → index.html)
+```
+
+- **Só o nginx tem porta no host**, e só em `127.0.0.1:8088`: nenhum outro aparelho do Wi-Fi alcança o app, a API
+  ou o banco. A API e o banco ficam em redes do Docker; a do banco é `internal` (só a API está nela).
+- **O nginx repassa `/api/...` sem reescrever o caminho** (`proxy_pass` sem barra no final), porque o cookie do
+  refresh token tem `Path=/api/auth`. Cookie, `Authorization` e `X-Financas` passam como vieram, e o `Set-Cookie`
+  volta intacto. A API é procurada pelo nome a cada 10 s (`resolver`), então recriar o contêiner dela (atualização)
+  não exige reiniciar o nginx.
+- **Cache:** `index.html` com `no-cache` (sempre revalidado: é ele que aponta para a versão nova); arquivos com hash no
+  nome (`main-XXXXXXXX.js`, `chunk-*`, `styles-*`, `media/`) com cache de 1 ano (`immutable`); um arquivo com hash que
+  não existe dá 404, não o `index.html`. Cabeçalhos de segurança no front: CSP só com scripts do próprio site
+  (`script-src 'self'`; por isso o `inlineCritical` está desligado no `angular.json`), `X-Frame-Options`, `nosniff`.
+- **API:** `/actuator/health` (só `{"status":"UP"}`, sem detalhes; nenhum outro endpoint do actuator exposto) é o
+  healthcheck do contêiner. Heap de 55% do limite de 768 MB (sobra memória para o que não é heap).
+  `COOKIE_SEGURO=true` fixo no compose (em casa sempre há HTTPS).
+- **Reinício e logs:** `restart: unless-stopped` (volta sozinho quando o notebook liga ou um contêiner cai; um `stop`
+  manual é respeitado); logs com rotação (5 arquivos de 10 MB por contêiner); fuso `America/Sao_Paulo` em todos.
+- **Volume do banco externo** (`financas-casa-postgres`, criado à mão): nenhum `docker compose down`, nem com `-v`,
+  apaga os dados.
+
+### Preparar o notebook (uma vez)
+
+1. **Não dormir na tomada, com a tampa fechada.** No Cinnamon (sem sudo; na bateria continua suspendendo):
+
+   ```bash
+   gsettings set org.cinnamon.settings-daemon.plugins.power lid-close-ac-action 'nothing'
+   gsettings set org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
+   ```
+
+   Na tela de login (sem ninguém logado) quem manda é o `logind`, que já está com `HandleLidSwitch=ignore` em
+   `/etc/systemd/logind.conf`. Para conferir: `grep HandleLidSwitch /etc/systemd/logind.conf`.
+2. **Bateria:** ligado na tomada o tempo todo, use o modo de conservação do Lenovo (a carga fica em ~60–80%):
+   `echo 1 | sudo tee /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode` (confira depois de
+   reiniciar com `cat` no mesmo arquivo; se voltar a `0`, repita).
+3. **Tudo sobe sozinho ao ligar:** o serviço do Docker já liga no boot (`systemctl is-enabled docker` → `enabled`) e
+   os contêineres voltam pelo `restart`. O Wi-Fi conecta antes do login (a senha da rede está guardada para todos os
+   usuários: `nmcli -g connection.permissions,802-11-wireless-security.psk-flags connection show "<rede>"` → vazio e
+   `0`). O Tailscale também liga no boot.
+4. **Disco criptografado:** confira com `lsblk -o NAME,TYPE,FSTYPE` (uma linha `crypt` ou `crypto_LUKS` = disco
+   criptografado). Hoje este notebook **não** é. Se um dia for, o boot para pedindo a senha do disco e **nada sobe**
+   (nem Docker, nem backup) até alguém digitá-la: depois de uma queda de energia, o app fica fora do ar até lá.
+5. **Falta de energia:** a bateria segura algumas horas; se ela acabar, o notebook não liga sozinho quando a energia
+   volta (veja na BIOS se há "Power on AC"). Ao ligar, tudo sobe sem login, e o backup atrasado roda (passo abaixo).
+
+### Instalar (uma vez)
+
+Um clone **só para rodar**, sempre na `main` (desenvolva em outro clone):
+
+```bash
+git clone https://github.com/fabiosilvaresjr/gerenciador-financeiro.git ~/financas-casa
+cd ~/financas-casa/casa
+scripts/gerar-env.sh                       # casa/.env com segredos novos + ~/financas-dados/senha-do-backup
+docker volume create financas-casa-postgres
+VERSAO=$(git rev-parse --short HEAD) docker compose up -d --build    # ~5 min na primeira vez
+scripts/fumaca.sh http://127.0.0.1:8088    # cadastro, login, cookie, conta, transação, refresh, logout...
+```
+
+- O `gerar-env.sh` não mostra os segredos na tela. **Guarde a senha do backup** (`cat ~/financas-dados/senha-do-backup`)
+  no seu gerenciador de senhas: sem ela, a cópia do Drive não abre, e ela some junto com o notebook.
+- O banco de casa começa **vazio** (é outro volume; o de desenvolvimento continua com os dados de teste).
+- A fumaça cria um usuário `fumaca-...` e o apaga no fim. Ela confere também o que **não** pode acontecer: API e banco
+  com porta no host, porta 8088 aberta no IP da rede, contêineres rodando como root.
+
+### HTTPS pelo Tailscale
+
+Por que Tailscale (e não um Caddy com certificado próprio): o certificado é válido (Let's Encrypt, para
+`<máquina>.<sua-rede>.ts.net`), então nada precisa ser instalado nos celulares — com o Caddy, cada celular teria
+que confiar numa autoridade certificadora criada no notebook, que, se vazasse, poderia se passar por qualquer site
+para eles. Ninguém de fora da sua rede Tailscale alcança o app, e nenhuma porta é aberta no roteador. Em troca, o
+app do Tailscale precisa estar ligado nos celulares (o iPhone aceita uma VPN por vez), o Tailscale é um serviço de
+terceiros, e o nome da máquina aparece nos registros públicos de certificados (só o nome; ela continua inacessível).
+
+1. Instale no notebook (comandos do repositório oficial do Tailscale para o Ubuntu 24.04, base do Mint 22) e entre
+   na sua conta: `sudo tailscale up`. Depois `sudo tailscale set --operator=$USER`, para os próximos comandos não
+   precisarem de sudo.
+2. No painel do Tailscale (login.tailscale.com → **DNS**): **MagicDNS** ligado e **HTTPS Certificates** habilitado.
+3. Publique o nginx só na rede do Tailscale:
+
+   ```bash
+   tailscale serve --bg --https=443 http://127.0.0.1:8088   # --bg: continua depois de reiniciar
+   tailscale serve status                                    # mostra o endereço https://...ts.net
+   ```
+
+   **Nunca use `tailscale funnel`** (ele publica na internet; o `status.sh` alerta se estiver ligado).
+4. Ponha o endereço em `ENDERECO_HTTPS=` no `casa/.env` e rode `scripts/fumaca.sh` de novo (agora pelo HTTPS).
+5. **Seu celular:** app Tailscale com a sua conta → abra o endereço `https://...ts.net` e "adicione à tela de início".
+6. **Segunda pessoa:** ela **não entra** na sua rede; você **compartilha o notebook** com ela (painel → Machines →
+   a máquina → **Share**). Ela cria uma conta Tailscale própria, aceita o convite e usa o app Tailscale no celular
+   dela. O endereço é o **nome completo** (`https://<máquina>.<sua-rede>.ts.net`; o nome curto não funciona para
+   máquinas compartilhadas), e o MagicDNS precisa estar ligado na rede **dela** (é o padrão em contas novas). A
+   máquina compartilhada fica em quarentena: responde ao celular dela, mas não abre conexões para os aparelhos dela.
+   Se você um dia trocar as regras de acesso (ACL) do padrão "tudo liberado", libere a porta 443 do notebook para
+   `autogroup:shared`.
+
+O cookie do refresh token sai com `Secure` (`COOKIE_SEGURO=true` fixo no compose): no `http://` puro ele não
+funcionaria, e não existe `http://` aberto na rede. O `.env` de desenvolvimento não muda.
+
+### Backup
+
+Todo dia às 03:30 (`casa/systemd/financas-backup.timer`; se o notebook estava desligado, roda assim que ele ligar):
+
+1. `pg_dump` de dentro do contêiner do banco, mais um `.contagens` (linhas de cada tabela e a última migration);
+2. **verificação**: restaura num PostgreSQL descartável (sem volume, sem rede) e compara as contagens — todo backup
+   prova que restaura; arquivo pela metade (`.parcial`) nunca conta como backup;
+3. retenção por **quantidade** (se os backups pararem, os antigos não são apagados): 14 diários, 24 mensais (o
+   primeiro de cada mês, como link, sem ocupar espaço), 10 de antes de atualizar, 10 de antes de restaurar;
+4. **cópia fora do notebook:** `tar` + `gpg` (AES-256, com a senha do backup) e `rclone copy` para o Google Drive.
+   Sempre `copy`, **nunca `sync`**: apagar ou estragar a pasta local não apaga nada no Drive. O Drive guarda tudo
+   (os arquivos são pequenos; limpe à mão se um dia quiser);
+5. se qualquer passo falhar, o systemd avisa no celular pelo **ntfy** (mensagem sem dados: só "o backup falhou").
+
+Os backups ficam em `~/financas-dados/backups/` (fora do volume do Docker e do clone), com permissão só para você.
+
+**Configurar (uma vez):**
+
+```bash
+sudo apt install rclone
+rclone config          # n → nome: financas-drive → tipo: drive → client_id/secret vazios →
+                       # scope: drive.file (só enxerga os arquivos que ele mesmo criar) → resto padrão →
+                       # autorizar no navegador
+# no casa/.env:  RCLONE_DESTINO=financas-drive:financas-backups
+mkdir -p ~/.config/systemd/user && cp ~/financas-casa/casa/systemd/financas-* ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now financas-backup.timer
+loginctl enable-linger $USER   # o backup roda sem ninguém logado (se pedir senha: sudo loginctl enable-linger $USER)
+~/financas-casa/casa/scripts/backup.sh manual     # primeiro backup, já com a cópia no Drive
+```
+
+**Aviso pelo ntfy:** instale o app ntfy no celular e assine o tópico que está em `NTFY_TOPICO` no `casa/.env`
+(longo e aleatório: quem souber o tópico só fica sabendo que um backup falhou). Teste com
+`casa/scripts/avisar-falha.sh "Teste do aviso"`. **O aviso não cobre o notebook desligado ou sem internet** (nada
+roda, nada avisa): por isso o `status.sh` entra no hábito mensal abaixo.
+
+### Restaurar
+
+```bash
+cd ~/financas-casa/casa
+ls ~/financas-dados/backups/diarios/                        # escolha o backup
+scripts/restaurar.sh ~/financas-dados/backups/diarios/financas-AAAA-MM-DD_HHMMSS.dump
+```
+
+O `restaurar.sh` verifica o arquivo num banco descartável, pede para digitar `RESTAURAR`, faz um backup do estado
+atual (`antes-de-restaurar/`, só local), para a API e o nginx, restaura num banco **novo** e confere as contagens
+(o banco atual ainda está intacto), troca os nomes (`financas` → `financas_anterior`, apagado na próxima
+restauração) e sobe a API. Se o backup for de uma versão mais antiga, o Flyway aplica as migrations que faltam.
+**Tudo o que foi lançado depois do backup se perde.**
+
+**A partir da cópia do Drive** (teste de vez em quando, e é o caminho se o notebook se perder):
+
+```bash
+scripts/baixar-do-drive.sh                                   # lista os backups no Drive
+scripts/baixar-do-drive.sh diarios/financas-AAAA-MM-DD_HHMMSS.tar.gpg   # baixa, descriptografa, confere e verifica
+scripts/restaurar.sh ~/financas-dados/baixados/financas-AAAA-MM-DD_HHMMSS/financas-AAAA-MM-DD_HHMMSS.dump
+```
+
+Num notebook novo: instale como acima (clone, `gerar-env.sh`, volume, `up`), copie a **senha do backup** do
+gerenciador de senhas para `~/financas-dados/senha-do-backup`, configure o `rclone` com a mesma conta do Google e
+use os dois comandos acima.
+
+### Atualizar para uma versão nova
+
+Depois do merge na `main`:
+
+```bash
+~/financas-casa/casa/scripts/atualizar.sh
+```
+
+1. confere que o clone está na `main` e sem alterações; `git pull --ff-only`; mostra os commits e as **migrations
+   novas**;
+2. backup `antes-de-atualizar` (verificado e copiado para o Drive); se falhar, para aqui;
+3. build das imagens (`--pull`: bases atualizadas), etiquetadas com o commit; a versão em uso guarda a etiqueta dela;
+4. `docker compose up -d`: a API reinicia (~1 min fora do ar) e o Flyway aplica as migrations. No PostgreSQL cada
+   migration é uma transação: uma que falha é desfeita inteira e a API não sobe;
+5. espera a API e o nginx ficarem saudáveis e roda a fumaça;
+6. se algo falhar, **mostra** os comandos para voltar (não volta sozinho, porque restaurar apaga o que veio depois):
+   `scripts/voltar-versao.sh <commit anterior>` e, se havia migrations novas, `scripts/restaurar.sh <backup de antes>`.
+
+`voltar-versao.sh` sem argumentos lista as versões guardadas. Ele não mexe no banco: a versão antiga sobe com o banco
+mais novo se a migration só acrescentou coisas (o Flyway ignora migrations "do futuro"); se ela renomeou ou apagou
+algo que a versão antiga usa, a API antiga não sobe e é preciso restaurar o backup de antes. Para atualizar as imagens
+base sem commit novo: `atualizar.sh --forcar`. Uma aba aberta durante a atualização pode falhar ao abrir uma tela
+(o pedaço antigo do Angular não existe mais): um F5 resolve.
+
+### Dia a dia
+
+```bash
+cd ~/financas-casa/casa
+scripts/status.sh                       # versão, contêineres, último backup, cópia no Drive, timer, disco, HTTPS
+docker compose logs --tail 100 api      # logs (também db e web)
+docker compose restart api              # reiniciar só a API
+docker compose stop / docker compose up -d   # parar tudo / subir de novo
+```
+
+**Hábito mensal** (5 minutos): `scripts/status.sh` sem alertas; abrir o app no celular; a cada 3 meses, um
+`baixar-do-drive.sh` de um backup recente (prova que a cópia do Drive abre e restaura).
+
+### Nunca
+
+- redirecionar porta no roteador (nem UPnP) nem usar `tailscale funnel`: o app não deve ficar na internet;
+- `docker volume rm financas-casa-postgres` (são os dados; o `down -v` não o apaga por ser externo, mas este sim);
+- desenvolver no `~/financas-casa` (o `atualizar.sh` recusa um clone com alterações);
+- trocar a versão principal do PostgreSQL (`postgres:16` → `17`) só trocando a imagem: os dados do volume não
+  abrem em outra versão principal; o caminho é backup → volume novo → restaurar.
+
+### Limites conhecidos
+
+- Os segredos do `casa/.env` aparecem em `docker inspect` para quem está no grupo `docker` (só você).
+- Se alguém lançar algo exatamente entre o `pg_dump` e as contagens (às 03:30), a verificação acusa diferença e o
+  backup falha (alarme falso; nunca um "ok" falso). O do dia seguinte normalmente passa.
+- O Tailscale e a internet são necessários para o celular chegar ao notebook (também em casa) e para renovar o
+  certificado (automático, a cada ~90 dias).

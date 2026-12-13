@@ -1,0 +1,5 @@
+# O que NÃO vai para o contexto do build da imagem (o build roda npm ci do zero).
+node_modules/
+dist/
+coverage/
+.angular/

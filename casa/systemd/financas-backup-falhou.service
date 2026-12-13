@@ -1,0 +1,8 @@
+# Chamado quando o financas-backup.service falha: manda o aviso (sem dados) pelo ntfy.
+
+[Unit]
+Description=Aviso de backup do Finanças com falha (ntfy)
+
+[Service]
+Type=oneshot
+ExecStart=%h/financas-casa/casa/scripts/avisar-falha.sh

@@ -41,6 +41,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth ->
                         auth.requestMatchers("/api/auth/**").permitAll() // Login e cadastro públicos
                                 .requestMatchers("/error").permitAll() // Permite o corpo de erro do Spring (ex.: 400 de validação)
+                                // Healthcheck do contêiner (só "UP"/"DOWN"). Exatamente esta rota: o resto do
+                                // /actuator continua exigindo token (e nem está exposto).
+                                .requestMatchers("/actuator/health").permitAll()
                                 .anyRequest().authenticated() // Todas as outras exigem token
                 );
 
