@@ -10,7 +10,9 @@ import { MatSelectModule } from '@angular/material/select';
 import { ActivatedRoute, ParamMap, Params, Router, RouterLink } from '@angular/router';
 import { Subject, catchError, combineLatest, map, of, startWith, switchMap } from 'rxjs';
 import { diaAnterior, hojeLocal } from '../../compartilhado/datas';
-import { ehMes, mesAnterior, mesAtual, proximoMes } from '../../compartilhado/meses';
+import { ehMes, mesAtual } from '../../compartilhado/meses';
+import { NavegacaoDeMes } from '../../compartilhado/navegacao-de-mes';
+import { lerId } from '../../compartilhado/parametros-da-url';
 import { compararNomes } from '../../compartilhado/ordenacao';
 import { ErroApi } from '../../core/erros/erro-api';
 import { Categoria, CategoriasService } from '../../dados/categorias';
@@ -44,11 +46,6 @@ type EstadoDaLista = 'carregando' | 'pronta' | 'falhou' | 'filtro-inexistente';
 
 const FORMATO_DA_DATA = /^\d{4}-\d{2}-\d{2}$/;
 
-function lerId(texto: string | null): number | null {
-  const id = texto === null ? NaN : Number(texto);
-  return Number.isInteger(id) && id > 0 ? id : null;
-}
-
 function lerFiltro(parametros: ParamMap): FiltroDaTela {
   const ate = parametros.get('ate');
   const mes = parametros.get('mes');
@@ -79,6 +76,7 @@ function lerFiltro(parametros: ParamMap): FiltroDaTela {
     MatIconModule,
     MatProgressBarModule,
     MatSelectModule,
+    NavegacaoDeMes,
   ],
   templateUrl: './lista-de-transacoes.html',
   styleUrl: './lista-de-transacoes.scss',
@@ -94,7 +92,6 @@ export class ListaDeTransacoes implements OnInit {
 
   protected readonly filtro = signal<FiltroDaTela>(lerFiltro(this.rota.snapshot.queryParamMap));
   protected readonly periodo = computed(() => this.filtro().ate !== null);
-  protected readonly noMesAtual = computed(() => this.filtro().mes === mesAtual());
 
   private readonly transacoes = signal<Transacao[]>([]);
   protected readonly estado = signal<EstadoDaLista>('carregando');
@@ -216,14 +213,6 @@ export class ListaDeTransacoes implements OnInit {
 
   protected tentarDeNovo(): void {
     this.recarregar.next();
-  }
-
-  protected mesAnterior(): void {
-    this.irParaOMes(mesAnterior(this.filtro().mes));
-  }
-
-  protected proximoMes(): void {
-    this.irParaOMes(proximoMes(this.filtro().mes));
   }
 
   /** Sai do modo período (ou de outro mês) para o mês atual, mantendo os filtros. */

@@ -15,33 +15,6 @@
   }
 }
 
-// O mês fica parado embaixo da barra do topo ao rolar.
-.navegacao-do-mes {
-  position: sticky;
-  top: var(--altura-da-barra);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: var(--altura-do-mes);
-  background: var(--mat-sys-surface);
-}
-
-.nome-do-mes {
-  margin: 0;
-  min-width: 10ch;
-  text-align: center;
-  font: var(--mat-sys-title-medium);
-}
-
-.nome-do-mes::first-letter {
-  text-transform: uppercase;
-}
-
-.ir-ao-mes-atual {
-  margin-left: auto;
-}
-
 .faixa-do-periodo {
   display: flex;
   flex-wrap: wrap;

@@ -1,0 +1,184 @@
+<header class="cabecalho-da-pagina">
+  <h1>Olá, {{ usuario()?.username }}!</h1>
+  @if (!semContas()) {
+    <a
+      matButton="filled"
+      class="botao-lancar-no-cabecalho"
+      routerLink="/transacoes/nova"
+      [queryParams]="parametrosDoLancamento()"
+      >Lançar transação</a
+    >
+  }
+</header>
+
+@if (estadoDasContas() === 'carregando') {
+  <mat-progress-bar mode="indeterminate" />
+} @else if (semContas()) {
+  <section class="primeiro-uso">
+    <h2>Crie sua primeira conta</h2>
+    <p>
+      Para começar, cadastre onde o seu dinheiro está: conta corrente, carteira, poupança ou cartão
+      de crédito. Depois é só lançar as receitas e as despesas, e o resumo do mês aparece aqui.
+    </p>
+    <a matButton="filled" routerLink="/contas">Ir para Contas</a>
+  </section>
+} @else {
+  <app-navegacao-de-mes [mes]="filtro().mes" />
+
+  <form [formGroup]="filtros" class="filtros">
+    <mat-form-field floatLabel="always" subscriptSizing="dynamic">
+      <mat-label>Conta</mat-label>
+      <mat-select formControlName="contaId" [canSelectNullableOptions]="true">
+        <mat-option [value]="null">Todas</mat-option>
+        @for (conta of contasEmOrdem(); track conta.id) {
+          <mat-option [value]="conta.id">{{ conta.nome }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  </form>
+
+  @switch (estadoDoResumo()) {
+    @case ('carregando') {
+      <mat-progress-bar mode="indeterminate" />
+    }
+    @case ('falhou') {
+      <div class="estado-da-lista" role="alert">
+        <p>Não foi possível carregar o resumo do mês.</p>
+        <button matButton="outlined" type="button" (click)="tentarDeNovo()">Tentar de novo</button>
+      </div>
+    }
+    @case ('conta-inexistente') {
+      <div class="estado-da-lista" role="alert">
+        <p>Esta conta não existe mais.</p>
+        <button matButton="outlined" type="button" (click)="verTodasAsContas()">
+          Ver todas as contas
+        </button>
+      </div>
+    }
+    @default {
+      @if (resumo(); as r) {
+        <section class="saldo" aria-label="Saldo">
+          <span class="rotulo-do-saldo">{{ rotuloDoSaldo() }}</span>
+          <span class="valor-do-saldo" [class.saida]="r.saldoAtual < 0">{{
+            r.saldoAtual | currency
+          }}</span>
+          @if (faturaEmAberto()) {
+            <span class="legenda-do-saldo fatura">fatura em aberto</span>
+          }
+          @if (!noMesAtual()) {
+            <span class="legenda-do-saldo outro-mes">
+              É o saldo de hoje, não o do fim de {{ filtro().mes + '-01' | date: "MMMM 'de' y" }}.
+            </span>
+          }
+        </section>
+
+        @if (mesSemLancamentos()) {
+          <section class="mes-sem-lancamentos">
+            <h2>
+              Nenhuma receita ou despesa em
+              {{ filtro().mes + '-01' | date: "MMMM 'de' y"
+              }}{{ contaDoFiltro() ? ' nesta conta' : '' }}
+            </h2>
+            @if (noMesAtual()) {
+              <p>
+                Lance o primeiro gasto ou o salário do mês: os totais e as despesas por categoria
+                aparecem aqui.
+              </p>
+            } @else {
+              <p>Escolha outro mês ou lance uma transação neste.</p>
+            }
+            <a
+              matButton="filled"
+              routerLink="/transacoes/nova"
+              [queryParams]="parametrosDoLancamento()"
+              >Lançar transação</a
+            >
+          </section>
+        } @else {
+          <section class="totais" aria-label="Totais do mês">
+            <div class="total">
+              <span class="rotulo-do-total">Receitas</span>
+              <span class="valor-do-total entrada">{{ r.totalReceitas | currency }}</span>
+            </div>
+            <div class="total">
+              <span class="rotulo-do-total">Despesas</span>
+              <span class="valor-do-total saida">{{ r.totalDespesas | currency }}</span>
+            </div>
+            <div class="total">
+              <span class="rotulo-do-total">Resultado</span>
+              <span class="valor-do-total resultado" [class.saida]="r.resultado < 0">{{
+                r.resultado | currency
+              }}</span>
+            </div>
+          </section>
+          @if (filtro().contaId !== null) {
+            <p class="legenda-dos-totais">Transferências não entram nos totais.</p>
+          }
+
+          <section class="despesas" aria-labelledby="titulo-das-despesas">
+            <h2 id="titulo-das-despesas">Despesas por categoria</h2>
+            @if (r.despesasPorCategoria.length === 0) {
+              <p class="sem-despesas">
+                Nenhuma despesa em {{ filtro().mes + '-01' | date: "MMMM 'de' y" }}.
+              </p>
+            } @else {
+              <!-- Na ordem da API (a maior primeiro). Cada item leva às transações da categoria. -->
+              <ul class="categorias">
+                @for (item of r.despesasPorCategoria; track item.categoria.id) {
+                  <li>
+                    <a
+                      class="categoria"
+                      routerLink="/transacoes"
+                      [queryParams]="parametrosDaLista(item.categoria.id)"
+                    >
+                      <span class="linha-da-categoria">
+                        <!-- &ngsp; = espaço que o Angular mantém: o leitor de tela lê as partes separadas. -->
+                        <span class="nome-da-categoria">{{ item.categoria.nome }}</span>&ngsp;
+                        <span class="valor-da-categoria">{{ item.total | currency }}</span>&ngsp;
+                        <span class="percentual"
+                          >{{ percentualEmTexto(item.percentual)
+                          }}<span class="so-para-leitor">&ngsp;das despesas</span></span
+                        >
+                      </span>
+                      <!--
+                        A barra é só desenho (aria-hidden): o texto acima já diz tudo.
+                        Largura = o percentual da API, sem conta; a largura mínima deixa visível
+                        uma categoria que arredondou para 0,0%.
+                      -->
+                      <span class="trilho" aria-hidden="true">
+                        <span
+                          class="barra"
+                          style="min-width: 4px"
+                          [style.width.%]="item.percentual"
+                        ></span>
+                      </span>
+                    </a>
+                  </li>
+                }
+              </ul>
+            }
+          </section>
+        }
+
+        <a
+          matButton="outlined"
+          class="ver-transacoes"
+          routerLink="/transacoes"
+          [queryParams]="parametrosDaLista()"
+          >Ver as transações do mês</a
+        >
+      }
+    }
+  }
+
+  <!-- No celular, o "Lançar transação" vira um botão redondo no canto, ao alcance do polegar. -->
+  <a
+    matFab
+    class="botao-flutuante"
+    routerLink="/transacoes/nova"
+    [queryParams]="parametrosDoLancamento()"
+    aria-label="Lançar transação"
+  >
+    <mat-icon svgIcon="adicionar" />
+  </a>
+}

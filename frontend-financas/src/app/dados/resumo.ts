@@ -14,9 +14,20 @@ export interface ResumoDoMes {
   totalDespesas: number;
   /** Receitas − despesas (negativo quando o mês fecha no vermelho). */
   resultado: number;
-  despesasPorCategoria: { categoria: { id: number; nome: string }; total: number }[];
-  /** Saldo de HOJE (não do fim do mês): fica para o dashboard (item 15). */
+  /** Só categorias com despesa no mês, da maior para a menor (ordem da API). */
+  despesasPorCategoria: DespesaDaCategoria[];
+  /** Saldo de HOJE (não do fim do mês escolhido), de todas as contas ou só da do filtro. */
   saldoAtual: number;
+}
+
+export interface DespesaDaCategoria {
+  categoria: { id: number; nome: string };
+  total: number;
+  /**
+   * A parte desta categoria no totalDespesas, em %, com 1 casa (36.5), calculada pela API. Uma
+   * categoria muito pequena pode vir com 0 (e a soma de todas pode dar 99.9 ou 100.1).
+   */
+  percentual: number;
 }
 
 @Injectable({ providedIn: 'root' })

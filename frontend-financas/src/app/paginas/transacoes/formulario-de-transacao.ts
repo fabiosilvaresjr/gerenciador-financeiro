@@ -47,6 +47,8 @@ import {
 
 /** Os filtros da lista que o formulário recebe e devolve ao voltar para ela. */
 const PARAMETROS_DA_LISTA = ['mes', 'ate', 'contaId', 'categoriaId'] as const;
+/** O que o Início (dashboard) manda e recebe de volta: ele só tem mês e conta. */
+const PARAMETROS_DO_INICIO = ['mes', 'contaId'] as const;
 
 /**
  * Criar (/transacoes/nova) e editar (/transacoes/:id/editar) uma receita, despesa ou
@@ -82,6 +84,14 @@ export class FormularioDeTransacao implements OnInit, AfterViewInit, ComAlteraco
   private readonly dialogo = inject(MatDialog);
   private readonly roteador = inject(Router);
   private readonly rota = inject(ActivatedRoute);
+
+  /**
+   * Aberto pelo Início (?origem=inicio): Cancelar e salvar voltam para o Início, não para a lista.
+   * Só esse valor muda alguma coisa; qualquer outro (ou nenhum) volta para Transações.
+   */
+  private readonly veioDoInicio = this.rota.snapshot.queryParamMap.get('origem') === 'inicio';
+  protected readonly telaDeVolta = this.veioDoInicio ? '/' : '/transacoes';
+  protected readonly nomeDaTelaDeVolta = this.veioDoInicio ? 'o Início' : 'Transações';
 
   protected readonly tipos = TIPOS_DE_TRANSACAO;
   protected readonly mensagemDoCampo = mensagemDoCampo;
@@ -425,11 +435,12 @@ export class FormularioDeTransacao implements OnInit, AfterViewInit, ComAlteraco
     void this.voltarParaALista();
   }
 
-  /** Os filtros com que a lista estava, para o Cancelar e para a volta depois de salvar. */
+  /** Os filtros com que a tela de origem estava, para o Cancelar e para a volta depois de salvar. */
   protected parametrosDaLista(mes?: string): Params {
     const recebidos = this.rota.snapshot.queryParamMap;
     const parametros: Params = {};
-    for (const nome of PARAMETROS_DA_LISTA) {
+    const nomes = this.veioDoInicio ? PARAMETROS_DO_INICIO : PARAMETROS_DA_LISTA;
+    for (const nome of nomes) {
       const valor = recebidos.get(nome);
       if (valor !== null) {
         parametros[nome] = valor;
@@ -443,6 +454,8 @@ export class FormularioDeTransacao implements OnInit, AfterViewInit, ComAlteraco
   }
 
   private voltarParaALista(mes?: string): Promise<boolean> {
-    return this.roteador.navigate(['/transacoes'], { queryParams: this.parametrosDaLista(mes) });
+    return this.roteador.navigate([this.telaDeVolta], {
+      queryParams: this.parametrosDaLista(mes),
+    });
   }
 }
