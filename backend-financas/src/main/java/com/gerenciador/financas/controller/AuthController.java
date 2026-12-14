@@ -6,6 +6,7 @@ import com.gerenciador.financas.dto.auth.LoginRequestDTO;
 import com.gerenciador.financas.dto.auth.RegisterRequestDTO;
 import com.gerenciador.financas.dto.auth.UsuarioResponseDTO;
 import com.gerenciador.financas.service.AuthService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -26,7 +27,11 @@ import org.springframework.web.server.ResponseStatusException;
  * uma permissão de CORS que a API não dá). Reforça o SameSite, que não diferencia portas: outra
  * aplicação no mesmo IP da rede de casa contaria como o "mesmo site". O login não precisa: ele não
  * usa o cookie.
+ *
+ * {@code @SecurityRequirements} vazio: no Swagger (item 19), estas rotas aparecem sem o cadeado do
+ * token (cadastro e login são públicos; refresh e logout usam o cookie). Não muda a segurança de verdade.
  */
+@SecurityRequirements
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor

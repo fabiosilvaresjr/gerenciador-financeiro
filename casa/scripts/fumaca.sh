@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Teste de fumaça do Finanças em casa (item 22): passa pelo nginx (ou pelo HTTPS do Tailscale) como o
 # navegador faria e confere o caminho inteiro: front, cache, cadastro, login, cookie, refresh, conta,
-# transação, saldo, resumo e logout. No fim, apaga o usuário de teste direto no banco.
+# transação, saldo, resumo, Swagger desligado e logout. No fim, apaga o usuário de teste direto no banco.
 #
 # Uso: fumaca.sh [URL]
 #   sem URL: ENDERECO_HTTPS do casa/.env, ou http://127.0.0.1:<PORTA_LOCAL> se ele estiver vazio.
@@ -118,6 +118,15 @@ req GET "/api/contas/$CONTA" "" "$AUTH"
 conferir "saldo da conta: 100,00 − 45,90 = 54,10" igual "$(json 'd["saldoAtual"]')" "54.1"
 req GET "/api/resumo?mes=$MES&contaId=$CONTA" "" "$AUTH"
 conferir "resumo do mês com contaId (query string passou): despesas 45,90" igual "$(json 'd["totalDespesas"]')" "45.9"
+
+echo "Swagger desligado em casa (item 19):"
+req GET /v3/api-docs ""
+conferir "/v3/api-docs não sai pelo nginx (vem o index.html)" nao_contem "$(cat "$TMP/corpo")" '"openapi"'
+# Dentro do contêiner da API (sem passar pelo nginx): a rota não é pública e nem existe.
+status_na_api() { compose exec -T api curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" 2>/dev/null || true; }
+conferir "API: /v3/api-docs sem token → 401" igual "$(status_na_api http://localhost:8080/v3/api-docs)" 401
+conferir "API: /v3/api-docs com token → 404" igual "$(status_na_api -H "$AUTH" http://localhost:8080/v3/api-docs)" 404
+conferir "API: /swagger-ui/index.html com token → 404" igual "$(status_na_api -H "$AUTH" http://localhost:8080/swagger-ui/index.html)" 404
 
 echo "Saída:"
 req POST /api/auth/logout "" "Cookie: refresh_token=$NOVO" "X-Financas: 1"

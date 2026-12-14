@@ -28,6 +28,8 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<!-- 3.2.x é a linha do springdoc compilada contra o Spring Boot 4.1 (a 3.2.1 em diante já é para o 4.2) -->
+		<springdoc.version>3.2.0</springdoc.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -50,6 +52,12 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+		<!-- Swagger UI + OpenAPI (item 19). Só liga com financas.swagger.ligado=true (ver application.properties). -->
+		<dependency>
+			<groupId>org.springdoc</groupId>
+			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+			<version>${springdoc.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -125,6 +133,13 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<!-- Só o ./mvnw spring-boot:run (desenvolvimento) liga o Swagger. O jar e a imagem de casa não
+					     recebem esta variável: lá vale o padrão do application.properties (desligado). -->
+					<environmentVariables>
+						<SWAGGER_LIGADO>true</SWAGGER_LIGADO>
+					</environmentVariables>
+				</configuration>
 			</plugin>
 			<!-- Cobertura de testes: o agente do JaCoCo acompanha os testes e o relatório sai em
 			     target/site/jacoco/index.html (também .xml e .csv) ao rodar ./mvnw verify -->

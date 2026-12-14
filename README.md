@@ -8,6 +8,7 @@ por categoria) e as telas de transações, de contas e de categorias (ver [Front
 ## Stack
 
 - Java 21, Spring Boot 4.1 (Web, Data JPA, Validation, Security, Actuator só com o health), Maven (wrapper `./mvnw`)
+- Swagger UI / OpenAPI com springdoc-openapi 3.2 (só no desenvolvimento)
 - JWT com jjwt 0.11.5 (HS256), senhas com BCrypt
 - PostgreSQL 16 via Docker Compose, schema versionado com Flyway (`ddl-auto=validate`)
 - Em casa: imagens Docker da API e do front, nginx (sem root), HTTPS pelo `tailscale serve`, backup com
@@ -131,6 +132,23 @@ A API sobe em `http://localhost:8080`. O Flyway aplica as migrations na primeira
 > Se aparecer `class file version 65.0 ... up to 61.0`, o `java` do terminal não é o 21. Rode com
 > `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./mvnw spring-boot:run` (ajuste o caminho do seu JDK 21).
 
+### Documentação da API (Swagger)
+
+Com a API rodando pelo `./mvnw spring-boot:run`, abra `http://localhost:8080/swagger-ui.html` (a documentação em
+JSON fica em `http://localhost:8080/v3/api-docs`). Para chamar as rotas protegidas:
+
+1. Em `POST /api/auth/login`, "Try it out", preencha usuário e senha e execute.
+2. Copie o `token` da resposta, clique em **Authorize** (cadeado no topo) e cole só o token (sem `Bearer `).
+3. As outras rotas passam a mandar `Authorization: Bearer <token>`. O token vale 15 minutos; depois, repita o login.
+
+O Swagger **só liga no desenvolvimento**: a chave `financas.swagger.ligado` (variável `SWAGGER_LIGADO`) é `false`
+por padrão, e é o `pom.xml` que a liga, só no `spring-boot:run`. No IntelliJ, ponha `SWAGGER_LIGADO=true` nas variáveis
+de ambiente da Run Configuration. Desligado (o jar, a imagem de casa, os testes comuns), as rotas do Swagger nem
+existem e não são públicas: sem token dão `401`, com token `404`. Em casa ainda há mais duas barreiras: o
+`casa/compose.yaml` fixa `SWAGGER_LIGADO=false`, e o nginx só repassa `/api` (o Swagger fica em `/v3/api-docs` e
+`/swagger-ui`). A API também não serve arquivos estáticos (`spring.web.resources.add-mappings=false`): sem isso, a
+página do Swagger, que vem num webjar, responderia em `/webjars/**` mesmo com o Swagger desligado.
+
 ## 4. Testar o login
 
 Cadastrar um usuário (público):
@@ -234,6 +252,7 @@ O logout encerra a sessão do refresh token e apaga o cookie. O access token já
 | `GET`, `POST` | `/api/transacoes` | token (receita, despesa ou transferência; `GET` aceita os filtros `mes`, `de`, `ate`, `categoriaId` e `contaId`) |
 | `GET`, `PUT`, `DELETE` | `/api/transacoes/{id}` | token |
 | `GET` | `/api/resumo` | token (`?mes=AAAA-MM`, padrão: o mês atual; `?contaId=` para uma conta só) |
+| `GET` | `/swagger-ui.html`, `/v3/api-docs` | público, **só no desenvolvimento** ([Swagger](#documentação-da-api-swagger)) |
 
 Categorias, contas e transações pertencem ao usuário do token: cada um só lista, lê, altera e apaga os próprios
 dados. O ID de outro usuário responde `404`, igual a um ID que não existe. A categoria e a conta de uma transação
@@ -534,6 +553,11 @@ O que é coberto (`src/test/java/.../controller/`):
   computador.
 - `ActuatorIntegracaoTest`: `/actuator/health` sem token e só com `{"status":"UP"}`; os outros endpoints do actuator
   exigem token e, com token, não existem (só o health está exposto).
+- `SwaggerDesligadoIntegracaoTest` e `SwaggerLigadoIntegracaoTest`: desligado (o padrão, como em casa), as rotas do
+  Swagger dão `401` sem token e `404` com token, inclusive `/webjars/**`; ligado, a documentação e a página respondem
+  sem token, mas o resto da API continua pedindo token; o esquema Bearer vale para toda a API, menos as rotas de
+  `/api/auth`; o `mes` aparece como `AAAA-MM` e o dinheiro como número. A classe "ligado" tem um contexto Spring
+  próprio (por causa da propriedade).
 - `MigracaoV5Test`, `MigracaoV6Test` e `MigracaoV9Test`: aplicam as migrations até a versão anterior num banco
   separado, gravam usuários e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada
   usuário sem arquivar nada; a V6 dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar
@@ -813,7 +837,8 @@ celular (app Tailscale) ──HTTPS──▶ tailscale serve (no notebook, certi
   (`script-src 'self'`; por isso o `inlineCritical` está desligado no `angular.json`), `X-Frame-Options`, `nosniff`.
 - **API:** `/actuator/health` (só `{"status":"UP"}`, sem detalhes; nenhum outro endpoint do actuator exposto) é o
   healthcheck do contêiner. Heap de 55% do limite de 768 MB (sobra memória para o que não é heap).
-  `COOKIE_SEGURO=true` fixo no compose (em casa sempre há HTTPS).
+  `COOKIE_SEGURO=true` fixo no compose (em casa sempre há HTTPS), assim como `SWAGGER_LIGADO=false` (o Swagger é só do
+  desenvolvimento).
 - **Reinício e logs:** `restart: unless-stopped` (volta sozinho quando o notebook liga ou um contêiner cai; um `stop`
   manual é respeitado); logs com rotação (5 arquivos de 10 MB por contêiner); fuso `America/Sao_Paulo` em todos.
 - **Volume do banco externo** (`financas-casa-postgres`, criado à mão): nenhum `docker compose down`, nem com `-v`,
@@ -860,7 +885,8 @@ scripts/fumaca.sh http://127.0.0.1:8088    # cadastro, login, cookie, conta, tra
   no seu gerenciador de senhas: sem ela, a cópia do Drive não abre, e ela some junto com o notebook.
 - O banco de casa começa **vazio** (é outro volume; o de desenvolvimento continua com os dados de teste).
 - A fumaça cria um usuário `fumaca-...` e o apaga no fim. Ela confere também o que **não** pode acontecer: API e banco
-  com porta no host, porta 8088 aberta no IP da rede, contêineres rodando como root.
+  com porta no host, porta 8088 aberta no IP da rede, contêineres rodando como root, Swagger respondendo (pelo nginx
+  e dentro do contêiner da API).
 
 ### HTTPS pelo Tailscale
 
