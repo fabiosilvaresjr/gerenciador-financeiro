@@ -6,8 +6,8 @@
   @if (naoExiste()) {
     <div class="estado-da-lista" role="alert">
       <p>Esta transação não existe mais (pode ter sido excluída em outra aba).</p>
-      <a matButton="filled" routerLink="/transacoes" [queryParams]="parametrosDaLista()"
-        >Voltar para Transações</a
+      <a matButton="filled" [routerLink]="telaDeVolta" [queryParams]="parametrosDaLista()"
+        >Voltar para {{ nomeDaTelaDeVolta }}</a
       >
     </div>
   } @else if (carregando()) {
@@ -131,7 +131,7 @@
           </button>
         }
         <span class="espaco"></span>
-        <a matButton routerLink="/transacoes" [queryParams]="parametrosDaLista()">Cancelar</a>
+        <a matButton [routerLink]="telaDeVolta" [queryParams]="parametrosDaLista()">Cancelar</a>
         <button matButton="filled" type="submit" [disabled]="ocupado()">Salvar</button>
       </div>
     </form>

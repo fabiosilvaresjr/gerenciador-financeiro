@@ -82,6 +82,7 @@ function transacao(dados: Partial<Transacao> = {}): Transacao {
 
 describe('FormularioDeTransacao', () => {
   const rotas: Routes = [
+    { path: '', component: TelaVazia },
     { path: 'login', component: TelaVazia },
     { path: 'transacoes', component: TelaVazia },
     {
@@ -308,6 +309,67 @@ describe('FormularioDeTransacao', () => {
       await abrir('/transacoes/nova?mes=2026-04&categoriaId=10');
       expect(botao('Cancelar').getAttribute('href')).toBe('/transacoes?mes=2026-04&categoriaId=10');
     });
+  });
+
+  describe('aberto pelo Início (?origem=inicio)', () => {
+    it('salvar volta para o Início no mês da transação, com a conta de onde veio', async () => {
+      await abrir('/transacoes/nova?origem=inicio&mes=2026-06&contaId=2');
+      expect(escolhido('contaId')).toBe('Banco');
+      await preencherDespesa();
+      preencher(harness.fixture, 'data', '2026-05-31');
+      const pedido = await salvarEsperando('POST', URL_TRANSACOES);
+      pedido.flush(transacao({ data: '2026-05-31' }), { status: 201, statusText: 'Created' });
+      await harness.fixture.whenStable();
+
+      expect(url()).toBe('/?mes=2026-05&contaId=2');
+      expect(avisos().informacoes).toEqual(['Transação salva']);
+    });
+
+    it('Cancelar volta para o Início só com o mês e a conta (o Início não tem outros filtros)', async () => {
+      await abrir(
+        '/transacoes/nova?origem=inicio&mes=2026-04&contaId=3&categoriaId=10&ate=2026-04-02',
+      );
+      expect(botao('Cancelar').getAttribute('href')).toBe('/?mes=2026-04&contaId=3');
+    });
+
+    it('excluir e "não existe mais" também voltam para o Início', async () => {
+      await abrir('/transacoes/7/editar?origem=inicio&mes=2026-06', CONTAS, transacao());
+      await clicar(harness.fixture, botao('Excluir'));
+      await esperarDialogo(harness.fixture);
+      await clicar(harness.fixture, botao('Excluir', dialogo()!));
+      await esperarDialogoFechar(harness.fixture);
+      http
+        .expectOne({ method: 'DELETE', url: `${URL_TRANSACOES}/7` })
+        .flush(null, { status: 204, statusText: 'No Content' });
+      await harness.fixture.whenStable();
+      expect(url()).toBe('/?mes=2026-06');
+
+      await harness.navigateByUrl('/transacoes/8/editar?origem=inicio&mes=2026-06');
+      http.expectOne('/api/contas').flush(CONTAS);
+      http.expectOne((r) => r.url === '/api/categorias').flush(CATEGORIAS);
+      http
+        .expectOne(`${URL_TRANSACOES}/8`)
+        .flush(corpoDeErro(404, 'Transação não encontrada com o ID: 8'), {
+          status: 404,
+          statusText: 'Not Found',
+        });
+      await harness.fixture.whenStable();
+      expect(botao('Voltar para o Início').getAttribute('href')).toBe('/?mes=2026-06');
+    });
+
+    it.each(['lista', 'INICIO', 'inicio2', '', 'https://exemplo.com'])(
+      'qualquer outro valor de origem ("%s") é ignorado: volta para Transações',
+      async (origem) => {
+        await abrir(`/transacoes/nova?origem=${encodeURIComponent(origem)}&mes=2026-04&contaId=2`);
+        expect(botao('Cancelar').getAttribute('href')).toBe('/transacoes?mes=2026-04&contaId=2');
+
+        await preencherDespesa();
+        const pedido = await salvarEsperando('POST', URL_TRANSACOES);
+        pedido.flush(transacao(), { status: 201, statusText: 'Created' });
+        await harness.fixture.whenStable();
+        expect(url()).toBe('/transacoes?mes=2026-06&contaId=2');
+      },
+    );
   });
 
   describe('conta padrão', () => {

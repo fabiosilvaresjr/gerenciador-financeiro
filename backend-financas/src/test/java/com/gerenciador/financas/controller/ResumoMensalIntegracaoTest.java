@@ -203,6 +203,77 @@ class ResumoMensalIntegracaoTest extends IntegracaoTestBase {
                 .andExpect(jsonPath("$.despesasPorCategoria[*].categoria.nome", contains("Lazer", "Sem categoria")));
     }
 
+    // ---------- Percentual de cada categoria (item 15) ----------
+
+    @Test
+    void percentualEAParteDeCadaCategoriaNoTotalDeDespesas() throws Exception {
+        // Três categorias iguais: 33,3% cada (a soma dá 99,9 por causa do arredondamento).
+        // A receita do mês não pode entrar na conta (sobre as receitas daria outro número).
+        Long lazer = criarCategoria(auth, "Lazer");
+        Long escola = criarCategoria(auth, "Escola");
+        lancar(auth, "DESPESA", "10.00", JUNHO, mercado, nubank);
+        lancar(auth, "DESPESA", "10.00", JUNHO, lazer, nubank);
+        lancar(auth, "DESPESA", "10.00", JUNHO, escola, carteira);
+        lancar(auth, "RECEITA", "60.00", JUNHO, mercado, nubank);
+
+        mockMvc.perform(get("/api/resumo?mes=2026-06").header("Authorization", auth))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].percentual", contains(33.3, 33.3, 33.3)))
+                .andExpect(content().string(containsString("\"percentual\":33.3")));
+    }
+
+    @Test
+    void percentualArredondaMeioParaCimaComUmaCasa() throws Exception {
+        // 1/16 = 6,25% → 6,3 (HALF_UP; HALF_EVEN e DOWN dariam 6,2); 15/16 = 93,75% → 93,8 (DOWN: 93,7).
+        Long lazer = criarCategoria(auth, "Lazer");
+        lancar(auth, "DESPESA", "1500.00", JUNHO, mercado, nubank);
+        lancar(auth, "DESPESA", "100.00", JUNHO, lazer, nubank);
+
+        mockMvc.perform(get("/api/resumo?mes=2026-06").header("Authorization", auth))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].categoria.nome", contains("Mercado", "Lazer")))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].percentual", contains(93.8, 6.3)));
+    }
+
+    @Test
+    void categoriaMuitoPequenaFicaComZeroPorCentoMasAparece() throws Exception {
+        // 0,01 em 1.000,01 = 0,001% → 0.0 (com 1 casa); a categoria continua na lista, com o valor.
+        Long cafe = criarCategoria(auth, "Café");
+        lancar(auth, "DESPESA", "1000.00", JUNHO, mercado, nubank);
+        lancar(auth, "DESPESA", "0.01", JUNHO, cafe, nubank);
+
+        mockMvc.perform(get("/api/resumo?mes=2026-06").header("Authorization", auth))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].categoria.nome", contains("Mercado", "Café")))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].percentual", contains(100.0, 0.0)))
+                .andExpect(content().string(containsString("\"total\":0.01,\"percentual\":0.0}")));
+    }
+
+    @Test
+    void percentualComUmaCategoriaSoECemESemDespesaNaoHaLista() throws Exception {
+        lancar(auth, "RECEITA", "500.00", JUNHO, mercado, nubank);
+        mockMvc.perform(get("/api/resumo?mes=2026-06").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.despesasPorCategoria", hasSize(0)));
+
+        lancar(auth, "DESPESA", "12.34", JUNHO, mercado, nubank);
+        mockMvc.perform(get("/api/resumo?mes=2026-06").header("Authorization", auth))
+                .andExpect(content().string(containsString("\"percentual\":100.0")));
+    }
+
+    @Test
+    void comContaIdOPercentualESobreAsDespesasDaquelaConta() throws Exception {
+        // Nubank: Mercado 30 + Lazer 10 → 75% e 25%. Somando a Carteira (Lazer 60), seria 30% e 70%.
+        Long lazer = criarCategoria(auth, "Lazer");
+        lancar(auth, "DESPESA", "30.00", JUNHO, mercado, nubank);
+        lancar(auth, "DESPESA", "10.00", JUNHO, lazer, nubank);
+        lancar(auth, "DESPESA", "60.00", JUNHO, lazer, carteira);
+
+        mockMvc.perform(get("/api/resumo?mes=2026-06&contaId=" + nubank).header("Authorization", auth))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].categoria.nome", contains("Mercado", "Lazer")))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].percentual", contains(75.0, 25.0)));
+        mockMvc.perform(get("/api/resumo?mes=2026-06").header("Authorization", auth))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].categoria.nome", contains("Lazer", "Mercado")))
+                .andExpect(jsonPath("$.despesasPorCategoria[*].percentual", contains(70.0, 30.0)));
+    }
+
     // ---------- Saldo ----------
 
     @Test

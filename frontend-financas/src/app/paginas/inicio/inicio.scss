@@ -1,0 +1,221 @@
+// Alturas usadas pelo mês, que fica parado no topo ao rolar (como na lista de transações).
+:host {
+  --altura-da-barra: 64px; // a barra do topo da casca (mat-toolbar)
+  --altura-do-mes: 48px;
+
+  display: block;
+  max-width: 760px;
+  // Espaço no fim para o botão flutuante não cobrir o fim da tela, mais a área segura do iPhone.
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 599.98px) {
+  :host {
+    --altura-da-barra: 56px;
+  }
+}
+
+.filtros {
+  display: flex;
+  margin: 12px 0;
+
+  mat-form-field {
+    flex: 1 1 auto;
+    max-width: 360px;
+  }
+}
+
+h2 {
+  margin: 0 0 8px;
+  font: var(--mat-sys-title-medium);
+}
+
+// Primeiro uso e mês sem lançamentos: um cartão com o próximo passo.
+.primeiro-uso,
+.mes-sem-lancamentos {
+  margin-top: 16px;
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+
+  p {
+    margin: 0 0 16px;
+  }
+}
+
+.saldo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--mat-sys-surface-container-high);
+}
+
+.rotulo-do-saldo {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-large);
+}
+
+.valor-do-saldo {
+  overflow-wrap: anywhere;
+  font: var(--mat-sys-headline-medium);
+}
+
+.legenda-do-saldo {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+// Receitas | Despesas | Resultado em três colunas, compactas no celular (como na lista).
+.totais {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--mat-sys-surface-container);
+}
+
+.total {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rotulo-do-total {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-medium);
+}
+
+.valor-do-total {
+  overflow-wrap: anywhere;
+  font: var(--mat-sys-title-small);
+}
+
+.legenda-dos-totais {
+  margin: 4px 0 0;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.entrada {
+  color: var(--cor-de-entrada);
+}
+
+.saida {
+  color: var(--mat-sys-error);
+}
+
+.despesas {
+  margin-top: 24px;
+}
+
+.sem-despesas {
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.categorias {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// Cada categoria: nome, valor e percentual numa linha; a barra embaixo. A linha toda é o link.
+.categoria {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 4px;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--mat-sys-surface-container-low);
+  }
+}
+
+.linha-da-categoria {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.nome-da-categoria {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: var(--mat-sys-body-large);
+}
+
+.valor-da-categoria {
+  white-space: nowrap;
+  font: var(--mat-sys-title-small);
+}
+
+.percentual {
+  min-width: 6ch;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-medium);
+}
+
+// Texto só para o leitor de tela (fica fora da tela, mas é lido).
+.so-para-leitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// O trilho é 100% das despesas do mês; a barra, a parte da categoria. Uma cor só para todas
+// (as categorias ainda não têm cor própria).
+.trilho {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--mat-sys-surface-container-highest);
+}
+
+.barra {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--mat-sys-primary);
+}
+
+.ver-transacoes {
+  margin-top: 16px;
+}
+
+.botao-flutuante {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 3;
+}
+
+@media (min-width: 960px) {
+  .botao-flutuante {
+    display: none;
+  }
+
+  :host {
+    padding-bottom: 0;
+  }
+}
+
+@media (max-width: 959.98px) {
+  .botao-lancar-no-cabecalho {
+    display: none;
+  }
+}

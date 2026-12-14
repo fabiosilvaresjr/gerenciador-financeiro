@@ -20,20 +20,7 @@
     <button matButton="outlined" type="button" (click)="irParaOMesAtual()">Ver o mês atual</button>
   </div>
 } @else {
-  <nav class="navegacao-do-mes" aria-label="Mês">
-    <button matIconButton type="button" aria-label="Mês anterior" (click)="mesAnterior()">
-      <mat-icon svgIcon="anterior" />
-    </button>
-    <h2 class="nome-do-mes">{{ filtro().mes + '-01' | date: "MMMM 'de' y" }}</h2>
-    <button matIconButton type="button" aria-label="Próximo mês" (click)="proximoMes()">
-      <mat-icon svgIcon="proximo" />
-    </button>
-    @if (!noMesAtual()) {
-      <button matButton type="button" class="ir-ao-mes-atual" (click)="irParaOMesAtual()">
-        Mês atual
-      </button>
-    }
-  </nav>
+  <app-navegacao-de-mes [mes]="filtro().mes" />
 }
 
 <form [formGroup]="filtros" class="filtros">

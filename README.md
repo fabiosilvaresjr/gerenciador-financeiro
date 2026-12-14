@@ -1,8 +1,8 @@
 # Gerenciador de Finanças
 
 API REST para controle de finanças pessoais (categorias, transações de receita/despesa e usuários com login JWT)
-e o front-end Angular que a usa. No front existem o login, o cadastro, a tela inicial e as telas de transações, de
-contas e de categorias (ver [Front-end](#front-end-angular)); o dashboard vem em seguida. Para usar em casa
+e o front-end Angular que a usa. No front existem o login, o cadastro, o Início (o resumo do mês, com as despesas
+por categoria) e as telas de transações, de contas e de categorias (ver [Front-end](#front-end-angular)). Para usar em casa
 (Docker, HTTPS pelo Tailscale e backup), ver [Rodar em casa](#rodar-em-casa-docker-https-e-backup).
 
 ## Stack
@@ -32,7 +32,8 @@ frontend-financas/         # front-end Angular
   proxy.conf.json          # em desenvolvimento, repassa /api para a API (:8080)
   src/app/core/            # autenticação, interceptors, erros da API, pt-BR
   src/app/layout/          # moldura das telas de quem está logado (barra do topo, menu)
-  src/app/compartilhado/   # peças comuns às telas (campo de dinheiro, diálogos, datas e meses, aviso de alterações)
+  src/app/compartilhado/   # peças comuns às telas (campo de dinheiro, diálogos, datas e meses, navegação de mês,
+                           # aviso de alterações)
   src/app/dados/           # chamadas à API (transações, resumo, contas, categorias)
   src/app/paginas/         # telas (login, cadastro, início, transações, contas, categorias)
 ```
@@ -353,14 +354,14 @@ curl "http://localhost:8080/api/transacoes?mes=2026-13" -H "Authorization: Beare
 
 ### Resumo do mês
 
-`GET /api/resumo?mes=2026-06` devolve os números do mês para o dashboard:
+`GET /api/resumo?mes=2026-06` devolve os números do mês para o Início (o dashboard do front):
 
 ```bash
 curl "http://localhost:8080/api/resumo?mes=2026-06" -H "Authorization: Bearer $TOKEN"
 # 200 → {"mes":"2026-06","contaId":null,
 #        "totalReceitas":5000.00,"totalDespesas":1830.50,"resultado":3169.50,
-#        "despesasPorCategoria":[{"categoria":{"id":3,"nome":"Moradia"},"total":1200.00},
-#                                {"categoria":{"id":1,"nome":"Alimentação"},"total":630.50}],
+#        "despesasPorCategoria":[{"categoria":{"id":3,"nome":"Moradia"},"total":1200.00,"percentual":65.6},
+#                                {"categoria":{"id":1,"nome":"Alimentação"},"total":630.50,"percentual":34.4}],
 #        "saldoAtual":12450.00}
 ```
 
@@ -374,6 +375,10 @@ curl "http://localhost:8080/api/resumo?mes=2026-06" -H "Authorization: Bearer $T
 - **`despesasPorCategoria`:** só as categorias com despesa no mês (inclusive arquivada e "Sem categoria"), da
   maior para a menor; no empate, pelo nome em ordem alfabética do português ("Água" antes de "Alimentação").
   Receitas não entram nessa lista.
+- **`percentual`** (em cada item de `despesasPorCategoria`): a parte da categoria no `totalDespesas`, em %, com 1
+  casa e arredondamento para cima no meio (`6,25` → `6.3`). É calculado na API para o front não fazer conta com
+  dinheiro. Por causa do arredondamento, a soma pode dar `99.9` ou `100.1`, e uma categoria muito pequena pode vir
+  com `0.0` (ela continua na lista, com o valor).
 - **`saldoAtual` é o saldo de HOJE, não o do fim do mês escolhido.** Olhando março, o saldo mostrado continua
   sendo o de agora: é a soma do `saldoAtual` de todas as contas (o mesmo de `GET /api/contas`), ou só o da
   conta do `contaId`. As transações futuras contam nos totais do mês, mas não nesse saldo.
@@ -484,7 +489,8 @@ O que é coberto (`src/test/java/.../controller/`):
   resultado (inclusive negativo), limites do mês (com e sem `contaId`), centavos exatos, futuras e fora do saldo
   nos totais mas não no saldo, totais iguais à soma da lista de transações do mês, despesas por categoria (agrupadas,
   da maior para a menor, receita fora da lista, empate pelo nome em português com "Água" e "Alimentação", arquivada
-  e "Sem categoria"), `saldoAtual` igual à soma das contas, `contaId` restringindo a resposta inteira, mês padrão
+  e "Sem categoria"), percentual de cada categoria (33,3 três vezes, arredondamento 6,25 → 6,3, categoria pequena
+  com 0,0, 100,0 com uma só, sobre as despesas da conta com `contaId`), `saldoAtual` igual à soma das contas, `contaId` restringindo a resposta inteira, mês padrão
   pelo relógio (e o fuso: 01h UTC de 01/07 ainda é junho), `400` de mês inválido, `404` de conta inexistente e o
   número de consultas que não cresce com transações e categorias (só com as contas, por causa do saldo).
 - `IsolamentoIntegracaoTest`: o usuário B não vê os dados do usuário A na listagem e recebe 404 ao ler, alterar ou
@@ -528,11 +534,11 @@ O que é coberto (`src/test/java/.../controller/`):
   computador.
 - `ActuatorIntegracaoTest`: `/actuator/health` sem token e só com `{"status":"UP"}`; os outros endpoints do actuator
   exigem token e, com token, não existem (só o health está exposto).
-- `MigracaoV5Test`, `MigracaoV6Test` e `MigracaoV9Test`: aplicam as migrations até a versão anterior num banco separado, gravam usuários
-  e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada usuário sem arquivar nada; a V6
-  dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar nenhuma; a V9 mantém as receitas e
-despesas antigas iguais (passam nos `CHECK`s novos) e passa a aceitar uma conta de cartão e uma transferência. A parte comum fica em
-  `MigracaoTestBase`.
+- `MigracaoV5Test`, `MigracaoV6Test` e `MigracaoV9Test`: aplicam as migrations até a versão anterior num banco
+  separado, gravam usuários e dados "antigos" e aí aplicam a migration testada. A V5 dá a "Sem categoria" a cada
+  usuário sem arquivar nada; a V6 dá a "Carteira" a cada usuário e move para ela as transações dele, sem apagar
+  nenhuma; a V9 mantém as receitas e despesas antigas iguais (passam nos `CHECK`s novos) e passa a aceitar uma conta
+  de cartão e uma transferência. A parte comum fica em `MigracaoTestBase`.
 
 A configuração comum (container, propriedades, relógio parado em `HOJE`, limpeza das tabelas antes de cada teste e
 atalhos como `registrarELogar`) fica em `IntegracaoTestBase`.
@@ -576,11 +582,11 @@ Abra `http://localhost:4200`, crie uma conta e entre.
 O `ng serve` repassa toda chamada a `/api/...` para a API (`proxy.conf.json`). O navegador só fala com
 `localhost:4200`: front e API ficam na **mesma origem**, sem CORS. O proxy **não reescreve o caminho**
 (`/api/auth/refresh` chega à API como `/api/auth/refresh`): o cookie do refresh token tem `Path=/api/auth`, e o
-navegador só o manda para esse caminho. O servidor web do item 22 vai seguir a mesma regra.
+navegador só o manda para esse caminho. O nginx de casa segue a mesma regra.
 
 **Celular na rede de casa:** `npm start -- --host 0.0.0.0` e, no celular, `http://<ip-do-computador>:4200`. Em
 `http://localhost` o navegador aceita o cookie `Secure`, mas pelo IP não (não é HTTPS): para testar pelo celular,
-ponha `COOKIE_SEGURO=false` no `.env` da API até o HTTPS do item 22 (ver seção 1).
+ponha `COOKIE_SEGURO=false` no `.env` da API até o HTTPS de casa (ver seção 1).
 
 ### Sessão no navegador
 
@@ -622,6 +628,42 @@ Excluir pede confirmação. Os conflitos da API viram explicações:
 
 No aviso de transações fora do saldo, o link **Ver as transações** abre a lista de transações da conta até o dia
 anterior ao saldo inicial (`/transacoes?contaId=…&ate=…`): são exatamente as que o aviso contou.
+
+### Início (dashboard)
+
+A tela depois do login (`/?mes=AAAA-MM&contaId=`) mostra o resumo do mês, tudo vindo do `/api/resumo`:
+
+- **Saldo hoje** (de todas as contas, ou da conta escolhida). Olhando outro mês, a legenda lembra que é o saldo de
+  hoje, não o do fim daquele mês. Cartão de crédito com saldo negativo: "fatura em aberto".
+- **Receitas, Despesas e Resultado** do mês, como na lista de transações. Com filtro de conta, a legenda lembra que
+  transferências não entram nos totais.
+- **Despesas por categoria** em barras horizontais, na ordem da API (a maior primeiro): nome, valor e percentual de
+  cada uma. Tocar numa categoria abre as transações dela no mês (e na conta, se houver filtro).
+- ‹ › e "Mês atual" para trocar de mês (o mesmo componente da lista de transações, `compartilhado/navegacao-de-mes.ts`),
+  seletor de conta, "Lançar transação" (o "+" no celular) e "Ver as transações do mês".
+
+**Gráfico sem biblioteca:** as barras são HTML e CSS, dentro da tela, que é carregada só quando é aberta (o pacote
+inicial não mudou). A largura da barra é o `percentual` da API, direto (`[style.width.%]`): a barra cheia é 100% das
+despesas do mês. Uma categoria que arredondou para `0,0%` ganha uma largura mínima de 4 px, para não sumir. O
+percentual aparece como texto, convertido sem conta (`36.5` → `"36,5%"`, em `compartilhado/percentual.ts`). As barras
+são só desenho (`aria-hidden`): o texto de cada item ("Alimentação R$ 450,00 36,5% das despesas") é o que o leitor de
+tela lê.
+
+**Estados vazios:**
+
+- **Sem nenhuma conta** (a Carteira do cadastro pode ter sido excluída): "Crie sua primeira conta", com o link para
+  Contas, e nada mais.
+- **Mês sem nenhuma receita nem despesa** (o primeiro dia de uso, ou um mês só com transferências): "Nenhuma receita
+  ou despesa em janeiro de 2027", com "Lançar transação", no lugar dos totais e do gráfico. O saldo continua (pode
+  haver saldo inicial). O estado é do mês (e da conta escolhida): a API do resumo não diz se existe alguma transação
+  em outro mês.
+- **Mês com receita, mas sem despesa:** os totais aparecem, e o gráfico diz "Nenhuma despesa em …".
+- Conta do filtro que não existe mais → "Esta conta não existe mais" e "Ver todas as contas"; erro do servidor →
+  "Tentar de novo". Se a lista de contas falhar, o resumo aparece assim mesmo (o seletor fica só com "Todas").
+
+**Lançar a partir do Início:** "Lançar transação" abre o formulário com `?origem=inicio&mes=…&contaId=…`. Com esse
+parâmetro, Cancelar, salvar e excluir voltam para o Início (depois de salvar, no mês da transação salva). Só o valor
+`inicio` é aceito: qualquer outro (ou nenhum) volta para Transações, como antes.
 
 ### Transações
 
@@ -670,7 +712,7 @@ Outras regras:
 
 ### Celular
 
-- A lista de transações e o botão "+" respeitam a área segura do iPhone (`env(safe-area-inset-bottom)`, com
+- A lista de transações, o Início e o botão "+" respeitam a área segura do iPhone (`env(safe-area-inset-bottom)`, com
   `viewport-fit=cover` no `index.html`): o botão não fica embaixo da barra de gestos, e a lista tem espaço no fim
   para o botão não cobrir o último valor.
 - A altura da moldura usa `100dvh` (a altura visível, que acompanha a barra de endereço que aparece e some), não
@@ -716,15 +758,21 @@ Brasília (`TZ=America/Sao_Paulo` nos scripts do `package.json`). Cobrem:
 - `datas.spec.ts` e `meses.spec.ts`: "hoje" e o mês atual às 22h em Brasília, dia anterior (virada de mês e ano
   bissexto), mês anterior e seguinte (virada do ano).
 - `conta-padrao.spec.ts` (só o id no `localStorage`, storage bloqueado) e `alteracoes-nao-salvas.guard.spec.ts`.
+- `inicio.spec.ts` (dashboard): mês atual e `?mes=` inválido, valores exatamente como a API manda (com um resultado
+  "impossível", que a tela não recalcula), saldo negativo, aviso de "saldo de hoje" fora do mês atual, troca de mês
+  mantendo a conta, resposta antiga descartada, filtro de conta (URL, resumo, "fatura em aberto"), categorias na
+  ordem da API, largura = percentual da API, largura mínima com `0,0%`, barras `aria-hidden` e o texto de cada item,
+  links das categorias, primeiro uso sem conta, mês sem lançamentos, conta inexistente, erro do servidor e falha das
+  contas. `percentual.spec.ts`: o texto do percentual (`100` → `"100,0%"`, `0` → `"0,0%"`).
 - `lista-de-transacoes.spec.ts`: mês padrão no fuso local, navegação, filtros na URL, na lista e no resumo, totais
   vindos do resumo, legendas, agrupamento por dia, sinais (inclusive da transferência com filtro de conta), fora do
   saldo, modo período, resposta antiga descartada ao trocar de mês, erros.
 - `formulario-de-transacao.spec.ts`: lançamento rápido (tipo, data, foco, conta lembrada), corpo enviado por tipo,
   "Sem categoria", arquivadas, transferência, aviso de fora do saldo, editar, excluir, toque duplo, alterações não
-  salvas e os 400, 404 e 409 da API.
+  salvas, os 400, 404 e 409 da API e a volta para o Início com `?origem=inicio` (qualquer outro valor é ignorado).
 - As telas de contas (`lista-de-contas`, `formulario-de-conta`) e de categorias (`lista-de-categorias`), com os 400,
   404 e 409 da API, os diálogos, o menu, o toque duplo e o link "Ver as transações".
-- `erros.spec.ts`, `locale.spec.ts` e as telas do item 13 (`login`, `cadastro`, `casca`, `inicio`).
+- `erros.spec.ts`, `locale.spec.ts` e as telas do item 13 (`login`, `cadastro`, `casca`).
 
 No GitHub Actions, o job `front` roda o build de produção e os testes, e publica a cobertura como artefato
 `cobertura-front`.
@@ -837,13 +885,15 @@ terceiros, e o nome da máquina aparece nos registros públicos de certificados 
    **Nunca use `tailscale funnel`** (ele publica na internet; o `status.sh` alerta se estiver ligado).
 4. Ponha o endereço em `ENDERECO_HTTPS=` no `casa/.env` e rode `scripts/fumaca.sh` de novo (agora pelo HTTPS).
 5. **Seu celular:** app Tailscale com a sua conta → abra o endereço `https://...ts.net` e "adicione à tela de início".
-6. **Segunda pessoa:** ela **não entra** na sua rede; você **compartilha o notebook** com ela (painel → Machines →
-   a máquina → **Share**). Ela cria uma conta Tailscale própria, aceita o convite e usa o app Tailscale no celular
-   dela. O endereço é o **nome completo** (`https://<máquina>.<sua-rede>.ts.net`; o nome curto não funciona para
-   máquinas compartilhadas), e o MagicDNS precisa estar ligado na rede **dela** (é o padrão em contas novas). A
-   máquina compartilhada fica em quarentena: responde ao celular dela, mas não abre conexões para os aparelhos dela.
-   Se você um dia trocar as regras de acesso (ACL) do padrão "tudo liberado", libere a porta 443 do notebook para
-   `autogroup:shared`.
+6. **Segunda pessoa (a confirmar no primeiro teste com a segunda pessoa):** este passo segue a documentação do
+   Tailscale e ainda não foi testado. Ela **não entra** na sua rede; você **compartilha o notebook** com ela (painel →
+   Machines → a máquina → **Share**). Ela cria uma conta Tailscale própria, aceita o convite e usa o app Tailscale no
+   celular dela. Pela documentação, o endereço é o **nome completo** (`https://<máquina>.<sua-rede>.ts.net`; o nome
+   curto não serviria para máquinas compartilhadas), e o MagicDNS precisa estar ligado na rede **dela** (é o padrão
+   em contas novas). A máquina compartilhada fica em quarentena: responde ao celular dela, mas não abre conexões para
+   os aparelhos dela. Se você um dia trocar as regras de acesso (ACL) do padrão "tudo liberado", libere a porta 443
+   do notebook para `autogroup:shared`. No teste, confira no celular dela: cadeado válido, login e F5 continuando
+   logado; se não abrir, não dependa disso até resolver.
 
 O cookie do refresh token sai com `Secure` (`COOKIE_SEGURO=true` fixo no compose): no `http://` puro ele não
 funcionaria, e não existe `http://` aberto na rede. O `.env` de desenvolvimento não muda.

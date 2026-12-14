@@ -23,7 +23,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Resumo do mês (item 17): totais de receitas e despesas, resultado, despesas por categoria e saldo.
+ * Resumo do mês (item 17): totais de receitas e despesas, resultado, despesas por categoria (com o
+ * percentual de cada uma, item 15) e saldo.
  *
  * Os totais vêm de UMA consulta agrupada por categoria e tipo (o banco soma; o Java só separa as poucas
  * linhas que voltam). O saldo vem do ContaService, para a regra do saldo ficar num lugar só.
@@ -42,6 +43,8 @@ public class ResumoService {
             Comparator.comparing((DespesaPorCategoria d) -> d.total()).reversed()
                     .thenComparing(d -> d.categoria().nome(), NOME_EM_PORTUGUES)
                     .thenComparing(d -> d.categoria().id());
+
+    private static final BigDecimal CEM = BigDecimal.valueOf(100);
 
     private final TransacaoRepository transacaoRepository;
     private final ContaService contaService;
@@ -72,15 +75,23 @@ public class ResumoService {
 
         BigDecimal totalReceitas = BigDecimal.ZERO;
         BigDecimal totalDespesas = BigDecimal.ZERO;
-        List<DespesaPorCategoria> despesasPorCategoria = new ArrayList<>();
+        List<SomaPorCategoria> despesas = new ArrayList<>();
         for (SomaPorCategoria soma : somas) {
             if (soma.tipo() == TipoTransacao.RECEITA) {
                 totalReceitas = totalReceitas.add(soma.total());
             } else {
                 totalDespesas = totalDespesas.add(soma.total());
-                despesasPorCategoria.add(new DespesaPorCategoria(
-                        new CategoriaResumo(soma.categoriaId(), soma.categoriaNome()), duasCasas(soma.total())));
+                despesas.add(soma);
             }
+        }
+
+        // O percentual só pode ser calculado depois do laço, quando o total das despesas já é conhecido.
+        List<DespesaPorCategoria> despesasPorCategoria = new ArrayList<>();
+        for (SomaPorCategoria despesa : despesas) {
+            despesasPorCategoria.add(new DespesaPorCategoria(
+                    new CategoriaResumo(despesa.categoriaId(), despesa.categoriaNome()),
+                    duasCasas(despesa.total()),
+                    percentual(despesa.total(), totalDespesas)));
         }
         despesasPorCategoria.sort(MAIOR_DESPESA_PRIMEIRO);
 
@@ -92,6 +103,17 @@ public class ResumoService {
                 duasCasas(totalReceitas.subtract(totalDespesas)),
                 despesasPorCategoria,
                 duasCasas(saldoAtual));
+    }
+
+    /**
+     * Quanto a despesa de uma categoria representa do total de despesas, em %, com 1 casa (HALF_UP:
+     * 6,25 → 6,3). A divisão por zero não acontece: só se chega aqui com pelo menos uma despesa, e o
+     * valor de uma transação é sempre positivo. Por causa do arredondamento, a soma dos percentuais
+     * pode dar 99,9 ou 100,1; e uma categoria muito pequena pode dar 0,0 (o front mostra a barra mesmo
+     * assim). Calculado aqui para o front não fazer conta com dinheiro.
+     */
+    private BigDecimal percentual(BigDecimal total, BigDecimal totalDespesas) {
+        return total.multiply(CEM).divide(totalDespesas, 1, RoundingMode.HALF_UP);
     }
 
     // BigDecimal.ZERO não tem casas decimais e sairia no JSON como 0; com setScale(2) sai 0.00.
