@@ -60,6 +60,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no casa/.env}
       # Fixo aqui (e não no .env) para nunca virar false por engano: em casa sempre há HTTPS.
       COOKIE_SEGURO: "true"
+      # Swagger (item 19) é só do desenvolvimento. Já é o padrão da API; fixo aqui também, para ninguém
+      # ligar em casa por engano (a fumaça confere).
+      SWAGGER_LIGADO: "false"
       TZ: America/Sao_Paulo
     # Sem "ports": a API só é alcançada pelo nginx (rede "web"). O healthcheck está no Dockerfile.
     networks: [banco, web]
