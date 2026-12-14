@@ -35,7 +35,7 @@
         <mat-form-field>
           <mat-label>Senha</mat-label>
           <input matInput type="password" formControlName="password" autocomplete="new-password" />
-          <mat-hint>De 6 a 72 caracteres.</mat-hint>
+          <mat-hint>De 6 a 72 caracteres; letras com acento contam como 2.</mat-hint>
           <mat-error>{{ mensagemDoCampo(formulario.controls.password) }}</mat-error>
         </mat-form-field>
 

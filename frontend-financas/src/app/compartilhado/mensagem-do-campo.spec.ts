@@ -1,5 +1,6 @@
 import { FormControl, Validators } from '@angular/forms';
 import { mensagemDoCampo } from './mensagem-do-campo';
+import { senhaCabeNoBcrypt } from './senha';
 
 describe('mensagemDoCampo', () => {
   it('sem erro: null', () => {
@@ -19,6 +20,9 @@ describe('mensagemDoCampo', () => {
     );
     expect(mensagemDoCampo(new FormControl('abcd', Validators.maxLength(3)))).toBe(
       'Use no máximo 3 caracteres.',
+    );
+    expect(mensagemDoCampo(new FormControl('ç'.repeat(37), senhaCabeNoBcrypt))).toBe(
+      'Use no máximo 72 caracteres (letras com acento contam como 2).',
     );
     expect(mensagemDoCampo(new FormControl('ana@', Validators.email))).toBe('E-mail inválido.');
     expect(mensagemDoCampo(new FormControl('x', Validators.pattern(/\d/)))).toBe('Valor inválido.');

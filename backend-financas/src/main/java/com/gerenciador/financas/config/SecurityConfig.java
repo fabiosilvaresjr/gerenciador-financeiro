@@ -1,5 +1,6 @@
 package com.gerenciador.financas.config;
 
+import com.gerenciador.financas.security.RegraDaSenha;
 import com.gerenciador.financas.security.jwt.AuthEntryPointJwt;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,7 +11,6 @@ import org.springframework.security.config.annotation.authentication.configurati
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -32,7 +32,8 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        // O mesmo da ferramenta de redefinir senha (ferramentas.GerarHashDeSenha).
+        return RegraDaSenha.codificador();
     }
 
     // Usa o UserDetailsServiceImpl + PasswordEncoder registrados como beans (DaoAuthenticationProvider)

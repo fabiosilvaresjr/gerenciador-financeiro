@@ -165,6 +165,11 @@ Lazer, Salário e Outros, além da "Sem categoria" (ver [Arquivar categoria e "S
 e a conta "Carteira" (ver [Contas](#contas)).
 Elas são criadas na mesma transação do usuário: se uma parte falhar, nada é gravado.
 
+**Tamanho da senha:** no mínimo 6 caracteres e no máximo **72 bytes** em UTF-8, que é o limite do BCrypt (o
+`BCryptPasswordEncoder` recusa senhas maiores). Sem acento, são 72 caracteres; letra com acento ou "ç" conta 2 bytes e
+emoji, 4 (37 "ç" já são 74 bytes → `400` no campo `password`). A regra fica em `security/RegraDaSenha` e vale também
+para o front.
+
 Fazer login e pegar o token (público). O `-c cookies.txt` guarda o cookie do refresh token, como o navegador faria:
 
 ```bash
@@ -484,6 +489,9 @@ O que é coberto (`src/test/java/.../controller/`):
 
 - `AuthIntegracaoTest`: cadastro (201, 409 username/email repetido, 400 com a lista `campos`), login (200 com token,
   401 senha errada ou usuário inexistente) e acesso a rota protegida sem token, com token inválido e com token válido.
+- `LimiteDaSenhaIntegracaoTest`: o máximo da senha é de 72 bytes, não de 72 caracteres (72 "a", 36 "ç" e 18 emojis
+  entram e o login funciona; 73 "a", 37 "ç", 19 emojis → 400 no campo `password`, nada gravado); o mínimo continua em
+  caracteres.
 - `RefreshTokenIntegracaoTest`: refresh token no cookie (atributos `HttpOnly`, `Secure`, `SameSite=Strict`,
   `Path=/api/auth`, `Max-Age`; fora do JSON), só o hash no banco, validade de 15 min e de 7 dias, rotação, refresh sem
   cookie, vencido ou desconhecido (401), `403` sem o cabeçalho `X-Financas` (sem gastar o token), janela de tolerância
@@ -782,6 +790,8 @@ Brasília (`TZ=America/Sao_Paulo` nos scripts do `package.json`). Cobrem:
 - `datas.spec.ts` e `meses.spec.ts`: "hoje" e o mês atual às 22h em Brasília, dia anterior (virada de mês e ano
   bissexto), mês anterior e seguinte (virada do ano).
 - `conta-padrao.spec.ts` (só o id no `localStorage`, storage bloqueado) e `alteracoes-nao-salvas.guard.spec.ts`.
+- `senha.spec.ts` e `cadastro.spec.ts`: o máximo da senha em bytes, como na API (36 "ç" vai para a API; 37 avisa
+  antes de enviar).
 - `inicio.spec.ts` (dashboard): mês atual e `?mes=` inválido, valores exatamente como a API manda (com um resultado
   "impossível", que a tela não recalcula), saldo negativo, aviso de "saldo de hoje" fora do mês atual, troca de mês
   mantendo a conta, resposta antiga descartada, filtro de conta (URL, resumo, "fatura em aberto"), categorias na

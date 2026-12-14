@@ -1,5 +1,7 @@
 package com.gerenciador.financas.dto.auth;
 
+import com.gerenciador.financas.dto.validacao.CabeNoBcrypt;
+import com.gerenciador.financas.security.RegraDaSenha;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -24,6 +26,7 @@ public class RegisterRequestDTO {
     private String email;
 
     @NotBlank(message = "A senha é obrigatória")
-    @Size(min = 6, max = 72, message = "A senha deve ter entre 6 e 72 caracteres")
+    @Size(min = RegraDaSenha.MINIMO_DE_CARACTERES, message = "A senha deve ter no mínimo 6 caracteres")
+    @CabeNoBcrypt
     private String password;
 }

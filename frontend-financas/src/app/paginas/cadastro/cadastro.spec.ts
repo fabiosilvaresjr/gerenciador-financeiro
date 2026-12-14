@@ -101,4 +101,20 @@ describe('Cadastro', () => {
     http.expectNone(URL_CADASTRO);
     expect(texto(harness.fixture, 'mat-error')).toBe('Use pelo menos 6 caracteres.');
   });
+
+  it('senha longa em bytes: 37 "ç" (74 bytes) avisa antes de enviar; 36 (72 bytes) vai para a API', async () => {
+    preencher(harness.fixture, 'username', 'ana');
+    preencher(harness.fixture, 'email', 'ana@exemplo.com');
+    preencher(harness.fixture, 'password', 'ç'.repeat(37));
+    await enviar(harness.fixture);
+
+    http.expectNone(URL_CADASTRO);
+    expect(texto(harness.fixture, 'mat-error')).toBe(
+      'Use no máximo 72 caracteres (letras com acento contam como 2).',
+    );
+
+    preencher(harness.fixture, 'password', 'ç'.repeat(36));
+    await enviar(harness.fixture);
+    expect(http.expectOne(URL_CADASTRO).request.body.password).toBe('ç'.repeat(36));
+  });
 });
