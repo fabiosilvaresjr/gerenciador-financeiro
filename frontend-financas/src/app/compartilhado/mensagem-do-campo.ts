@@ -24,6 +24,9 @@ export function mensagemDoCampo(controle: AbstractControl): string | null {
   if (erros['maxlength']) {
     return `Use no máximo ${erros['maxlength'].requiredLength} caracteres.`;
   }
+  if (erros['maximoDeBytes']) {
+    return `Use no máximo ${erros['maximoDeBytes'].maximo} caracteres (letras com acento contam como 2).`;
+  }
   if (erros['email']) {
     return 'E-mail inválido.';
   }

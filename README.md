@@ -165,6 +165,11 @@ Lazer, Salário e Outros, além da "Sem categoria" (ver [Arquivar categoria e "S
 e a conta "Carteira" (ver [Contas](#contas)).
 Elas são criadas na mesma transação do usuário: se uma parte falhar, nada é gravado.
 
+**Tamanho da senha:** no mínimo 6 caracteres e no máximo **72 bytes** em UTF-8, que é o limite do BCrypt (o
+`BCryptPasswordEncoder` recusa senhas maiores). Sem acento, são 72 caracteres; letra com acento ou "ç" conta 2 bytes e
+emoji, 4 (37 "ç" já são 74 bytes → `400` no campo `password`). A regra fica em `security/RegraDaSenha` e vale também
+para o front e para o [script de redefinir senha](#esqueci-a-senha).
+
 Fazer login e pegar o token (público). O `-c cookies.txt` guarda o cookie do refresh token, como o navegador faria:
 
 ```bash
@@ -484,6 +489,12 @@ O que é coberto (`src/test/java/.../controller/`):
 
 - `AuthIntegracaoTest`: cadastro (201, 409 username/email repetido, 400 com a lista `campos`), login (200 com token,
   401 senha errada ou usuário inexistente) e acesso a rota protegida sem token, com token inválido e com token válido.
+- `LimiteDaSenhaIntegracaoTest`: o máximo da senha é de 72 bytes, não de 72 caracteres (72 "a", 36 "ç" e 18 emojis
+  entram e o login funciona; 73 "a", 37 "ç", 19 emojis → 400 no campo `password`, nada gravado); o mínimo continua em
+  caracteres.
+- `ferramentas/GerarHashDeSenhaTest`: a ferramenta do `redefinir-senha.sh` gera um hash que o login da API aceita
+  (mesmo prefixo `$2a$10$` do codificador da API), lê a senha só da entrada padrão (argumento é recusado), tira só a
+  quebra de linha do fim e recusa o que o cadastro recusa sem repetir a senha na mensagem.
 - `RefreshTokenIntegracaoTest`: refresh token no cookie (atributos `HttpOnly`, `Secure`, `SameSite=Strict`,
   `Path=/api/auth`, `Max-Age`; fora do JSON), só o hash no banco, validade de 15 min e de 7 dias, rotação, refresh sem
   cookie, vencido ou desconhecido (401), `403` sem o cabeçalho `X-Financas` (sem gastar o token), janela de tolerância
@@ -782,6 +793,8 @@ Brasília (`TZ=America/Sao_Paulo` nos scripts do `package.json`). Cobrem:
 - `datas.spec.ts` e `meses.spec.ts`: "hoje" e o mês atual às 22h em Brasília, dia anterior (virada de mês e ano
   bissexto), mês anterior e seguinte (virada do ano).
 - `conta-padrao.spec.ts` (só o id no `localStorage`, storage bloqueado) e `alteracoes-nao-salvas.guard.spec.ts`.
+- `senha.spec.ts` e `cadastro.spec.ts`: o máximo da senha em bytes, como na API (36 "ç" vai para a API; 37 avisa
+  antes de enviar).
 - `inicio.spec.ts` (dashboard): mês atual e `?mes=` inválido, valores exatamente como a API manda (com um resultado
   "impossível", que a tela não recalcula), saldo negativo, aviso de "saldo de hoje" fora do mês atual, troca de mês
   mantendo a conta, resposta antiga descartada, filtro de conta (URL, resumo, "fatura em aberto"), categorias na
@@ -810,7 +823,7 @@ Tailscale (nunca pela internet aberta). Tudo o que é preciso fica em `casa/`:
 casa/compose.yaml          # banco + API + nginx (projeto "financas-casa")
 casa/.env.example          # chaves do casa/.env (gerado por scripts/gerar-env.sh, fora do Git)
 casa/scripts/              # gerar-env, fumaca, backup, verificar-backup, restaurar, baixar-do-drive,
-                           # atualizar, voltar-versao, status, avisar-falha
+                           # atualizar, voltar-versao, status, avisar-falha, redefinir-senha
 casa/systemd/              # timer do backup diário (unidades de usuário do systemd)
 backend-financas/Dockerfile    # imagem da API (JDK no build, só JRE na execução, usuário sem privilégios)
 frontend-financas/Dockerfile   # build do Angular (Node 24) servido pelo nginx sem root
@@ -1021,6 +1034,27 @@ docker compose stop / docker compose up -d   # parar tudo / subir de novo
 
 **Hábito mensal** (5 minutos): `scripts/status.sh` sem alertas; abrir o app no celular; a cada 3 meses, um
 `baixar-do-drive.sh` de um backup recente (prova que a cópia do Drive abre e restaura).
+
+### Esqueci a senha
+
+A API não tem "esqueci minha senha". No notebook:
+
+```bash
+cd ~/financas-casa/casa
+scripts/redefinir-senha.sh <usuário>    # pede a senha nova duas vezes, sem mostrar na tela
+# [...] Senha de '<usuário>' trocada. Sessões encerradas: 2.
+```
+
+- A senha segue a regra do cadastro (6 caracteres a 72 bytes) e **todas as sessões do usuário são encerradas** (os
+  refresh tokens são revogados na mesma instrução que troca o hash): quem estiver logado, em qualquer aparelho, vai
+  ter que entrar de novo. Uma tela já aberta ainda funciona por até 15 minutos (o access token não tem como ser
+  revogado) e depois volta para o login. Como vocês dividem o login, a outra pessoa também sai.
+- **A senha nunca aparece** em argumento de comando (`ps`), no histórico do shell nem em log: é lida com `read -s` e
+  vai pela entrada padrão até a classe `GerarHashDeSenha` da própria API (o mesmo `BCryptPasswordEncoder` do login,
+  custo 10), que roda num contêiner **descartável** da imagem da API (`docker compose run --rm`, com `-Xmx64m`), não
+  dentro do contêiner da API (limite de 768 MB). O hash também vai para o `psql` pela entrada padrão (`\set`); só o
+  nome do usuário vai como variável.
+- Usuário que não existe, senhas diferentes ou fora da regra: nada muda, e o script sai com erro.
 
 ### Nunca
 

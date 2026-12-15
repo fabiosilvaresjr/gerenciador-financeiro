@@ -7,6 +7,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Router, RouterLink } from '@angular/router';
 import { mensagemDoCampo } from '../../compartilhado/mensagem-do-campo';
+import { senhaCabeNoBcrypt } from '../../compartilhado/senha';
 import {
   AVISO_CADASTRO_FEITO,
   AutenticacaoService,
@@ -40,7 +41,8 @@ export class Cadastro {
   protected readonly formulario = inject(NonNullableFormBuilder).group({
     username: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(50)]],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(100)]],
-    password: ['', [Validators.required, Validators.minLength(6), Validators.maxLength(72)]],
+    // Senha: mínimo em caracteres, máximo em bytes (o limite do BCrypt; ver compartilhado/senha.ts).
+    password: ['', [Validators.required, Validators.minLength(6), senhaCabeNoBcrypt]],
   });
 
   protected cadastrar(): void {
